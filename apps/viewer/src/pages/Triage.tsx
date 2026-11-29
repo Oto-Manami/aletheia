@@ -7,7 +7,7 @@
 // - 言及も写っている画像も無い記事は、まとめて「言及なし」にできる
 
 import { Check, ExternalLink, ImageIcon, Undo2 } from "lucide-react";
-import { type MouseEvent, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useState } from "react";
 import type { DraftInput } from "@aletheia/intake/draft";
 import { Link, useParams, useSearchParams } from "react-router";
 import { EventLinks } from "../components/EventLinks.tsx";
@@ -464,6 +464,24 @@ function RecentlyDiscarded({
 /** まとめて言及なしにするとき、1 回に送る件数 */
 const BULK_CHUNK = 20;
 
+/** 狭い画面（スマホ）か。幅が変われば追う（Issue #131） */
+const NARROW = "(max-width: 767px)";
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(NARROW).matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(NARROW);
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 export function TriagePage() {
   const { source, viewer } = useApp();
   const layout = useLayout();
@@ -614,15 +632,29 @@ export function TriagePage() {
     ? `${route.discard}にしています（${progress.done} / ${progress.total} 件）`
     : `選んだ ${picked.length} 件を${route.discard}にする`;
 
+  const narrow = useNarrow();
+  const intro = (
+    <>
+      <p className="page-sub">{route.lead}</p>
+      <p className="triage-rule">
+        <ImageIcon size={16} aria-hidden="true" />
+        {route.images}
+      </p>
+    </>
+  );
+
   return (
     <section className="page wide">
       <div className="page-head">
         <h1 className="page-title">{route.title}</h1>
-        <p className="page-sub">{route.lead}</p>
-        <p className="triage-rule">
-          <ImageIcon size={16} aria-hidden="true" />
-          {route.images}
-        </p>
+        {/*
+         * 広い画面は開いたまま見せ（「この画面について」は出さない）、狭い画面では畳む。毎日開く画面なので、
+         * 記事を先に見せる（Issue #131）
+         */}
+        <details key={narrow ? "narrow" : "wide"} className="triage-intro" open={!narrow}>
+          <summary>この画面について</summary>
+          {intro}
+        </details>
       </div>
 
       <div className="triage-toolbar">
@@ -730,9 +762,10 @@ export function TriagePage() {
           >
             言及も写真の選択も無いものを選ぶ
           </button>
+          {/* 狭い画面では、選んでいる間だけ下の帯から行う（Issue #131） */}
           <button
             type="button"
-            className="button danger"
+            className="button danger triage-bulk-discard"
             disabled={picked.length === 0 || bulkBusy}
             onClick={discardPicked}
           >
