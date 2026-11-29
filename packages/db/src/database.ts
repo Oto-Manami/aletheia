@@ -552,6 +552,10 @@ export interface Posts {
   published_at: Timestamp | null;
   published_date: string | null;
   published_date_precision: DatePrecision | null;
+  /**
+   * 投稿の日付（JST の暦日）。published_date か、published_at を JST にした日付（Issue #136）
+   */
+  published_on: Generated<string | null>;
   title: string | null;
   updated_at: Generated<Timestamp>;
   url: string | null;
