@@ -48,3 +48,30 @@ describe("写っている人を付けたものだけを残す", () => {
     ]);
   });
 });
+
+describe("本人が写っている画像だけを残す（決定記録 0084）", () => {
+  it("本人を付けた画像だけを残し、ほかのメンバーだけの画像は外す。本人の画像に付けたほかの人は残る", () => {
+    const subject = "00000000-0000-4000-8000-000000000001";
+    const other = "00000000-0000-4000-8000-000000000002";
+    const draft = draftSchema.parse({
+      version: 1,
+      post: { classification: "public" },
+      assets: [
+        { ref: "both", media_type: "image" },
+        { ref: "other-only", media_type: "image" },
+        { ref: "body", media_type: "text", texts: [{ text_type: "body", content: "架空の本文" }] },
+      ],
+      links: [
+        { from: { asset: "both" }, to_type: "entity", to_id: subject, role: "appears" },
+        { from: { asset: "both" }, to_type: "entity", to_id: other, role: "appears" },
+        { from: { asset: "other-only" }, to_type: "entity", to_id: other, role: "appears" },
+      ],
+    });
+    const kept = onlyChosenImages(draft, new Set([subject]));
+    expect(kept.assets.map((a) => a.ref)).toEqual(["both", "body"]);
+    expect(kept.links.map((l) => [l.from === "post" ? "post" : l.from.asset, l.to_id])).toEqual([
+      ["both", subject],
+      ["both", other],
+    ]);
+  });
+});

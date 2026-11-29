@@ -49,8 +49,10 @@ export interface IntakeSummary {
   warningCount: number;
   /** 確かめることの短い名前（日付・人物・提案 2 件） */
   reviewReasons: string[];
-  /** 写っている人を確かめていない画像の数（決定記録 0081） */
+  /** 写っている人を確かめていない画像の数（決定記録 0081・0084） */
   untaggedImages: number;
+  /** 本人が写っている画像だけを残すもの（振り分けで残したもの・情報源の設定があるもの。決定記録 0084） */
+  chosenImagesOnly: boolean;
   /** 承認・却下・保留した日時と人（履歴） */
   reviewedAt: string | null;
   reviewedByName: string | null;

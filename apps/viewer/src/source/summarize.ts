@@ -164,16 +164,18 @@ export function reviewReasons(draft: DraftInput): string[] {
 
 /**
  * 写っている人を確かめていない画像の数（まとめて承認の対象から外す。設計書 決定記録 0081）。
- * 人が選んだ（accepted が true か、人が付けた）写っている人の紐付けがある画像は数えない
+ * 人が選んだ（accepted が true か、人が付けた）写っている人の紐付けがある画像は数えない。
+ * chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、本人が写っていない画像は素材にならないので、
+ * 写っているかを決めた（採用・却下のどちらかに決まった）画像も数えない（決定記録 0084）
  */
-export function untaggedImages(draft: DraftInput): number {
+export function untaggedImages(draft: DraftInput, chosenOnly = false): number {
   const tagged = new Set(
     (draft.links ?? [])
       .filter(
         (l) =>
           l.role === "appears" &&
           typeof l.from === "object" &&
-          (l.accepted === true || l.origin === "human"),
+          (l.accepted === true || l.origin === "human" || (chosenOnly && l.accepted === false)),
       )
       .map((l) => (l.from as { asset: string }).asset),
   );

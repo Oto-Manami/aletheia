@@ -6,7 +6,7 @@ import type { Database } from "@aletheia/db/client";
 import type { DB, Origin } from "@aletheia/db/database";
 import { sql, type Transaction } from "kysely";
 import { type Draft, draftSchema } from "./draft.ts";
-import { onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
+import { archiveSubjectIds, onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
 import { recordImagePair, registerSimilarPairs } from "./similar.ts";
 
 export type IntakeErrorCode =
@@ -401,7 +401,8 @@ export async function approveIntakeIn(
   // 素材にする（決定記録 0035・0037・0040）
   const chosenOnly = await usesChosenImagesOnly(trx, intake);
   const parsed = parseDraft(options.draft ?? intake.draft);
-  const draft = chosenOnly ? onlyChosenImages(parsed) : parsed;
+  // 本人が写っていると付けた画像・動画だけを残す（決定記録 0037・0084）
+  const draft = chosenOnly ? onlyChosenImages(parsed, await archiveSubjectIds(trx)) : parsed;
   await assertMessageAuthor(trx, intake.channel_id, draft);
   const reviewedBy = options.reviewerId ?? null;
   const inherit = draft.post.classification;

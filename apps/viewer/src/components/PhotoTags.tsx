@@ -103,7 +103,7 @@ export function PhotoTags({
                 を押して印を付けます。 一緒に写っている人は、写真の下から選びます。
                 {videoCount > 0 && " 動画は、下の「再生」で中身を確かめられます。"}
                 {chosenOnly &&
-                  " 写っている人を付けた写真・動画だけを保存します（ほかは保存しません）。"}
+                  ` ${subject.label} が写っている写真・動画だけを素材にします（ほかの人だけが写っているものは、保存したページの中に残ります）。`}
               </>
             ) : (
               "読み込んでいます"
@@ -219,6 +219,9 @@ export function PhotoTags({
                 <span className="photo-tag-number" aria-hidden="true">
                   {n}
                 </span>
+                {chosenOnly && subject && !on && (
+                  <span className="photo-tag-skip">素材になりません</span>
+                )}
               </button>
               {video && (
                 <button

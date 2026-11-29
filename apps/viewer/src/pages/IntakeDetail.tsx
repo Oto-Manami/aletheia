@@ -52,14 +52,23 @@ export function issuesOf(draft: DraftInput): IntakeIssue[] {
 }
 
 /**
- * 承認すると保存するもの。chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、写っている人を付けた
- * 画像・動画だけを保存する（設計書 決定記録 0037・0057。承認の処理と同じ規則）
+ * 承認すると保存するもの。chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、本人が写っていると付けた
+ * 画像・動画だけを保存する（設計書 決定記録 0037・0057・0084。承認の処理と同じ規則）。蓄積対象の人物が
+ * 決まっていなければ、写っている人（誰でも）を付けたもの
  */
-function approvalSentence(draft: DraftInput, chosenOnly: boolean): string {
+function approvalSentence(
+  draft: DraftInput,
+  chosenOnly: boolean,
+  subjectIds: ReadonlySet<string>,
+): string {
   const assets = draft.assets ?? [];
   const keptOf = (type: string) => {
     const all = assets.filter((a) => a.media_type === type);
-    const kept = chosenOnly ? all.filter((a) => appearsOf(draft, a.ref).length > 0) : all;
+    const kept = chosenOnly
+      ? all.filter((a) =>
+          appearsOf(draft, a.ref).some((id) => subjectIds.size === 0 || subjectIds.has(id)),
+        )
+      : all;
     return { kept: kept.length, skipped: all.length - kept.length };
   };
   const photos = keptOf("image");
@@ -538,7 +547,13 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
           )}
           {decidable && (
             <div className="decision">
-              <p className="decision-summary">{approvalSentence(draft, detail.chosenImagesOnly)}</p>
+              <p className="decision-summary">
+                {approvalSentence(
+                  draft,
+                  detail.chosenImagesOnly,
+                  new Set(subjectList.map((s) => s.id)),
+                )}
+              </p>
               <button
                 type="button"
                 className="button primary block"
