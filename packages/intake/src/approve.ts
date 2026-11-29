@@ -3,7 +3,7 @@
 // 承認は 1 つのトランザクションで行う。途中で失敗したら何も反映しない。
 
 import type { Database } from "@aletheia/db/client";
-import type { DB } from "@aletheia/db/database";
+import type { DB, Origin } from "@aletheia/db/database";
 import { sql, type Transaction } from "kysely";
 import { type Draft, draftSchema } from "./draft.ts";
 import { onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
@@ -80,6 +80,24 @@ export interface Applied {
   group_ids: string[];
   /** この承認で、まとまりに入れた既にある素材（代表） */
   grouped_asset_ids: string[];
+  /**
+   * 補完で、前に却下した同じ紐付け・言明を採用に戻したもの（Issue #132）。取り消すと、戻す前の判断に戻す。
+   * この記録を入れる前の承認には無い
+   */
+  restored_links?: RestoredDecision[];
+  restored_statements?: RestoredDecision[];
+}
+
+/** 採用に戻す前の判断（取り消しで戻すため） */
+export interface RestoredDecision {
+  id: string;
+  before: {
+    origin: Origin;
+    confidence: string | number;
+    evidence: unknown;
+    reviewed_by: string | null;
+    reviewed_at: string | null;
+  };
 }
 
 async function lockUndecided(trx: Trx, intakeId: string) {
@@ -234,17 +252,26 @@ async function repostGroupOf(
   return group.id;
 }
 
-async function hasSameStatement(
+/** 同じ言明（対象・項目・値・話した人・根拠が同じ）。採用のものを先に返す */
+async function sameStatement(
   trx: Trx,
   s: Omit<
     Draft["statements"][number],
     "evidence_asset" | "accepted" | "evidence" | "classification"
   >,
   evidenceAssetId: string | null,
-): Promise<boolean> {
-  const same = await trx
+) {
+  return trx
     .selectFrom("statements")
-    .select("id")
+    .select([
+      "id",
+      "review_state",
+      "origin",
+      "confidence",
+      "evidence",
+      "reviewed_by",
+      "reviewed_at",
+    ])
     .where("subject_id", "=", s.subject_id)
     .where("property", "=", s.property)
     .where("value_text", "is not distinct from", s.value_text ?? null)
@@ -252,8 +279,31 @@ async function hasSameStatement(
     .where("value_date", "is not distinct from", s.value_date ?? null)
     .where("speaker_entity_id", "is not distinct from", s.speaker_entity_id ?? null)
     .where("evidence_asset_id", "is not distinct from", evidenceAssetId)
+    .orderBy(sql`review_state = 'accepted'`, "desc")
+    .forUpdate()
     .executeTakeFirst();
-  return same !== undefined;
+}
+
+/** 戻す前の判断を、記録の形にする */
+function beforeOf(row: {
+  id: string;
+  origin: Origin;
+  confidence: string | number;
+  evidence: unknown;
+  reviewed_by: string | null;
+  reviewed_at: Date | string | null;
+}): RestoredDecision {
+  return {
+    id: row.id,
+    before: {
+      origin: row.origin,
+      confidence: row.confidence,
+      evidence: row.evidence ?? null,
+      reviewed_by: row.reviewed_by,
+      reviewed_at:
+        row.reviewed_at instanceof Date ? row.reviewed_at.toISOString() : (row.reviewed_at ?? null),
+    },
+  };
 }
 
 /**
@@ -544,7 +594,45 @@ export async function approveIntakeIn(
       )
       .returning("id")
       .executeTakeFirst();
-    if (!inserted) continue;
+    if (!inserted) {
+      // 前に却下した同じ紐付けを今回は採用したなら、採用に戻す（人の判断を黙って捨てない。Issue #132）。
+      // 既にある採用を、今回の却下で下げることはしない
+      if (!l.accepted) continue;
+      const same = await trx
+        .selectFrom("links")
+        .select([
+          "id",
+          "review_state",
+          "origin",
+          "confidence",
+          "evidence",
+          "reviewed_by",
+          "reviewed_at",
+        ])
+        .where("from_type", "=", l.from === "post" ? "post" : "asset")
+        .where("from_id", "=", l.from === "post" ? postId : assetIdOf(l.from.asset))
+        .where("to_type", "=", l.to_type)
+        .where("to_id", "=", l.to_id)
+        .where("role", "=", l.role)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!same || same.review_state !== "rejected") continue;
+      await trx
+        .updateTable("links")
+        .set({
+          review_state: "accepted",
+          origin: l.origin,
+          confidence: l.confidence,
+          evidence: l.evidence ? JSON.stringify(evidenceWithAssetIds(l.evidence, assetIds)) : null,
+          reviewed_by: reviewedBy,
+          reviewed_at: new Date(),
+        })
+        .where("id", "=", same.id)
+        .execute();
+      (applied.restored_links ??= []).push(beforeOf(same));
+      counts.links++;
+      continue;
+    }
     applied.link_ids.push(inserted.id);
     if (l.accepted) counts.links++;
     else counts.rejectedLinks++;
@@ -553,7 +641,27 @@ export async function approveIntakeIn(
   for (const s of draft.statements) {
     const { evidence_asset, accepted, evidence, classification, ...fields } = s;
     const evidenceAssetId = evidence_asset ? assetIdOf(evidence_asset) : null;
-    if (existing && (await hasSameStatement(trx, fields, evidenceAssetId))) continue;
+    if (existing) {
+      const same = await sameStatement(trx, fields, evidenceAssetId);
+      if (same) {
+        // 前に却下した同じ言明を今回は採用したなら、採用に戻す（Issue #132）
+        if (accepted && same.review_state === "rejected") {
+          await trx
+            .updateTable("statements")
+            .set({
+              review_state: "accepted",
+              evidence: evidence ? JSON.stringify(evidence) : null,
+              reviewed_by: reviewedBy,
+              reviewed_at: new Date(),
+            })
+            .where("id", "=", same.id)
+            .execute();
+          (applied.restored_statements ??= []).push(beforeOf(same));
+          counts.statements++;
+        }
+        continue;
+      }
+    }
     const statement = await trx
       .insertInto("statements")
       .values({
@@ -841,6 +949,33 @@ export async function undoApprovalIn(
   }
   if (a.statement_ids.length > 0) {
     await trx.deleteFrom("statements").where("id", "in", a.statement_ids).execute();
+  }
+  // 採用に戻したものは、戻す前の判断（却下）に戻す（Issue #132）
+  for (const r of a.restored_links ?? []) {
+    await trx
+      .updateTable("links")
+      .set({
+        review_state: "rejected",
+        origin: r.before.origin,
+        confidence: String(r.before.confidence),
+        evidence: r.before.evidence === null ? null : JSON.stringify(r.before.evidence),
+        reviewed_by: r.before.reviewed_by,
+        reviewed_at: r.before.reviewed_at,
+      })
+      .where("id", "=", r.id)
+      .execute();
+  }
+  for (const r of a.restored_statements ?? []) {
+    await trx
+      .updateTable("statements")
+      .set({
+        review_state: "rejected",
+        evidence: r.before.evidence === null ? null : JSON.stringify(r.before.evidence),
+        reviewed_by: r.before.reviewed_by,
+        reviewed_at: r.before.reviewed_at,
+      })
+      .where("id", "=", r.id)
+      .execute();
   }
   let files: UndoneFile[] = [];
   if (assets.length > 0) {
