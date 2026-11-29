@@ -237,8 +237,9 @@ async function dataOf(db: Database) {
     ),
     rows<{ oldest: string | null; newest: string | null }>(
       db,
-      sql`select min(coalesce(published_at::date, published_date))::text as oldest,
-          max(coalesce(published_at::date, published_date))::text as newest
+      // 投稿の日付は JST の暦日（posts.published_on。Issue #136）
+      sql`select min(published_on)::text as oldest,
+          max(published_on)::text as newest
         from public.posts`,
     ),
   ]);

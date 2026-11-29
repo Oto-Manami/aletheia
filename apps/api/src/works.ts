@@ -169,7 +169,7 @@ function imagesOf(workId: string, subjectId: string | null) {
     join public.posts p on p.id = a.post_id
     join public.channels ch on ch.id = p.channel_id
     left join work_events we on we.id = k.event_id
-    order by coalesce(p.published_at::date, p.published_date, we.starts_on) desc nulls last,
+    order by coalesce(p.published_on, we.starts_on) desc nulls last,
       p.id, a.position nulls last, a.created_at
     limit ${IMAGE_LIMIT + 1}
   `;
