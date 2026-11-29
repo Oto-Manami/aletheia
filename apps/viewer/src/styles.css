@@ -5936,3 +5936,63 @@ button.participation {
 .grouping-skipped summary {
   cursor: pointer;
 }
+
+/* 振り分けの画面の上の部分（狭い画面では畳んで、記事を先に見せる。Issue #131） */
+@media (min-width: 768px) {
+  .triage-intro summary {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .triage-intro {
+    margin-top: 4px;
+  }
+
+  .triage-intro summary {
+    width: fit-content;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .triage-toolbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  /* 並びと言葉を 1 行に（ラベルは読み上げに残す） */
+  .triage-views {
+    gap: 6px 8px;
+  }
+
+  .triage-select label,
+  .triage-search label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .triage-search {
+    flex: 1 1 12em;
+    flex-wrap: nowrap;
+  }
+
+  .triage-search input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  /* 選んだものをまとめて言及なしにするのは、選んでいる間に出る下の帯から */
+  .triage-bulk-discard {
+    display: none;
+  }
+
+  .triage-total {
+    margin-bottom: 10px;
+  }
+}

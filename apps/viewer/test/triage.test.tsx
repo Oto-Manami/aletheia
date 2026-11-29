@@ -528,3 +528,25 @@ describe("振り分けの画面", () => {
     });
   });
 });
+
+describe("振り分けの画面の上の部分（Issue #131）", () => {
+  it("広い画面では説明を開いたまま、狭い画面では「この画面について」に畳む", async () => {
+    open();
+    const wide = (await screen.findByText("この画面について")).closest("details")!;
+    expect(wide.open).toBe(true);
+    cleanup();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      open();
+      const narrow = (await screen.findByText("この画面について")).closest("details")!;
+      expect(narrow.open).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
