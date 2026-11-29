@@ -12,6 +12,7 @@ import {
   holdIntakeIn,
   IntakeError,
   rejectIntakeIn,
+  undoApprovalIn,
 } from "../src/index.ts";
 import { db, expectFailure, withTrx } from "./helpers.ts";
 
@@ -544,6 +545,90 @@ describe("別の経路からの補完", () => {
       expect(rows).toEqual([
         { title: "お菓子の日", archived_url: "https://archive.example.com/9001" },
       ]);
+    }));
+
+  it("前に却下した紐付け・言明と同じものを今回は採用したら、採用に戻し、取り消すと却下に戻す（Issue #132）", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const eventLink = (accepted: boolean) =>
+        ({
+          from: "post",
+          to_type: "event",
+          to_id: d.publicEvent,
+          role: "about",
+          origin: accepted ? "human" : "rule",
+          confidence: accepted ? 1 : 0.5,
+          accepted,
+        }) as const;
+      const blog = blogDraft(d);
+      blog.links = [...(blog.links ?? []), eventLink(false)];
+      blog.statements = (blog.statements ?? []).map((s) => ({ ...s, accepted: false }));
+      await approveIntakeIn(trx, await intake(c, d, blog));
+      const archive = archiveDraft(d);
+      archive.links = [...(archive.links ?? []), eventLink(true)];
+      const statement = blog.statements[0]!;
+      archive.statements = [
+        {
+          ...statement,
+          evidence_asset: "same-body",
+          accepted: true,
+          origin: "human",
+          confidence: 1,
+        },
+      ];
+      const second = await intake(c, d, archive, { route: "archive:other" });
+      const result = await approveIntakeIn(trx, second);
+      // 新しい紐付け 2 件と、採用に戻した 1 件。言明も採用に戻す
+      expect(result.counts).toMatchObject({ links: 3, statements: 1 });
+      const stateOf = async () => {
+        const { rows } = await c.query<{ link: string; statement: string }>(
+          `select
+             (select review_state::text from public.links
+               where from_type = 'post' and from_id = $1 and to_type = 'event' and to_id = $2 and role = 'about') as link,
+             (select review_state::text from public.statements
+               where subject_id = $3 and property = $4 and evidence_asset_id = $5) as statement`,
+          [
+            result.postId,
+            d.publicEvent,
+            statement.subject_id,
+            statement.property,
+            result.assetIds["same-body"],
+          ],
+        );
+        return rows[0];
+      };
+      expect(await stateOf()).toEqual({ link: "accepted", statement: "accepted" });
+      // 取り消すと、戻す前の判断（却下）に戻る
+      await undoApprovalIn(trx, second);
+      expect(await stateOf()).toEqual({ link: "rejected", statement: "rejected" });
+    }));
+
+  it("既にある採用は、別の経路で却下しても採用のまま（Issue #132）", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const link = {
+        from: "post",
+        to_type: "event",
+        to_id: d.publicEvent,
+        role: "about",
+        origin: "human",
+        confidence: 1,
+      } as const;
+      const blog = blogDraft(d);
+      blog.links = [...(blog.links ?? []), { ...link, accepted: true }];
+      const first = await approveIntakeIn(trx, await intake(c, d, blog));
+      const archive = archiveDraft(d);
+      archive.links = [
+        ...(archive.links ?? []),
+        { ...link, origin: "rule", confidence: 0.5, accepted: false },
+      ];
+      await approveIntakeIn(trx, await intake(c, d, archive, { route: "archive:other" }));
+      const { rows } = await c.query<{ review_state: string }>(
+        `select review_state::text from public.links
+          where from_type = 'post' and from_id = $1 and to_type = 'event' and to_id = $2 and role = 'about'`,
+        [first.postId, d.publicEvent],
+      );
+      expect(rows).toEqual([{ review_state: "accepted" }]);
     }));
 
   it("どの経路から届いたかは、下書きとして経路ごとに残る", () =>
