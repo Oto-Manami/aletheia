@@ -535,19 +535,18 @@ describe("振り分けの画面の上の部分（Issue #131）", () => {
     const wide = (await screen.findByText("この画面について")).closest("details")!;
     expect(wide.open).toBe(true);
     cleanup();
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
+    vi.stubGlobal("matchMedia", (query: string) => ({
       matches: true,
       media: query,
       addEventListener: () => {},
       removeEventListener: () => {},
-    })) as unknown as typeof window.matchMedia;
+    }));
     try {
       open();
       const narrow = (await screen.findByText("この画面について")).closest("details")!;
       expect(narrow.open).toBe(false);
     } finally {
-      window.matchMedia = original;
+      vi.unstubAllGlobals();
     }
   });
 });

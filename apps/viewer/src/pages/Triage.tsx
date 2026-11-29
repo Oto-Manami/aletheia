@@ -483,6 +483,8 @@ function useNarrow(): boolean {
 }
 
 export function TriagePage() {
+  // 狭い画面か（上の部分を畳む。フックなので、早く返す処理より前に呼ぶ。Issue #131）
+  const narrow = useNarrow();
   const { source, viewer } = useApp();
   const layout = useLayout();
   const [params, setParams] = useSearchParams();
@@ -632,7 +634,6 @@ export function TriagePage() {
     ? `${route.discard}にしています（${progress.done} / ${progress.total} 件）`
     : `選んだ ${picked.length} 件を${route.discard}にする`;
 
-  const narrow = useNarrow();
   const intro = (
     <>
       <p className="page-sub">{route.lead}</p>
