@@ -30,7 +30,12 @@ export {
 } from "./collect.ts";
 export { normalizeAccount, postedAccounts } from "./accounts.ts";
 export { type Draft, type DraftInput, draftSchema } from "./draft.ts";
-export { chosenImagesOnlyConfig, onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
+export {
+  archiveSubjectIds,
+  chosenImagesOnlyConfig,
+  onlyChosenImages,
+  usesChosenImagesOnly,
+} from "./images.ts";
 export {
   type AliasMatch,
   findAliases,

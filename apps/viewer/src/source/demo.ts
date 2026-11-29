@@ -226,7 +226,8 @@ export class DemoSource implements ArchiveSource {
       assetCount: (item.draft.assets ?? []).length,
       warningCount: draftWarnings(item.draft).length,
       reviewReasons: reviewReasons(item.draft),
-      untaggedImages: untaggedImages(item.draft),
+      untaggedImages: untaggedImages(item.draft, item.triaged === true),
+      chosenImagesOnly: item.triaged === true,
       reviewedAt: item.reviewedAt ?? null,
       reviewedByName: item.reviewedAt ? "デモの運営者" : null,
     };
@@ -494,9 +495,12 @@ export class DemoSource implements ArchiveSource {
       ) {
         throw new SourceError("トークの書いた人は、情報源の持ち主 1 人だけにしてください", 422);
       }
-      // 振り分けで残したものは、写っている人を付けた画像だけを素材にする（API と同じ規則）
+      // 振り分けで残したものは、本人が写っている画像だけを素材にする（API と同じ規則。決定記録 0084）
       item.draft = item.triaged
-        ? onlyChosenImages(draftSchema.parse(draft))
+        ? onlyChosenImages(
+            draftSchema.parse(draft),
+            new Set(this.events.subjects().map((s) => s.id)),
+          )
         : structuredClone(draft);
     }
     item.state = { approve: "approved", reject: "rejected", hold: "on_hold" }[

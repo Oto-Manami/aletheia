@@ -752,3 +752,21 @@ describe("確認なしの下書きをまとめて承認（決定記録 0081）",
     expect(screen.queryByRole("button", { name: /まとめて承認する/ })).toBeNull();
   });
 });
+
+describe("振り分けで残したものの写真（決定記録 0084）", () => {
+  it("本人の印が無い写真に「素材になりません」と出し、承認で保存する枚数も本人の写真だけで数える", async () => {
+    const source = new DemoSource(0);
+    const { items } = await source.listTriage({ source: "blog" });
+    const item = items.find((i) => i.images.length > 0)!;
+    await source.keepTriage(item.id, item.draft);
+    const router = createMemoryRouter(routes, { initialEntries: [`/intake/${item.id}`] });
+    render(
+      <Ctx.Provider value={{ source, viewer: admin }}>
+        <RouterProvider router={router} />
+      </Ctx.Provider>,
+    );
+    const marks = await screen.findAllByText("素材になりません");
+    const picked = item.images.filter((i) => i.appears).length;
+    expect(marks).toHaveLength(item.images.length - picked);
+  });
+});

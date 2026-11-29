@@ -152,6 +152,30 @@ describe("振り分け", () => {
       expect(stored.rows[0]!.draft.assets.map((a) => a.ref)).toEqual(["body", "photo-1", "page"]);
     }));
 
+  it("蓄積対象の人物がいれば、本人が写っている画像だけを素材にし、ほかのメンバーだけの画像は外す（決定記録 0084）", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      await c.query(
+        `update public.entities set attributes = attributes || '{"archive_subject": true}' where id = $1`,
+        [d.person],
+      );
+      const id = await triage(c, d);
+      const draft = withSecondImage(d, memberBlog(d, true));
+      // 2 枚目には、ほかのメンバーだけを付ける
+      draft.links.push({
+        from: { asset: "photo-2" },
+        to_type: "entity",
+        to_id: d.otherMember,
+        role: "appears",
+        origin: "human",
+        confidence: 1,
+        accepted: true,
+      });
+      await keepTriageIn(trx, id, { draft });
+      const approved = await approveIntakeIn(trx, id);
+      expect(Object.keys(approved.assetIds).sort()).toEqual(["body", "page", "photo-1"]);
+    }));
+
   it("振り分けを通らないもの（本人のブログ・人が送った下書き）は、すべての画像を素材にする", () =>
     withTrx(async (trx, c) => {
       const d = await seed(c);

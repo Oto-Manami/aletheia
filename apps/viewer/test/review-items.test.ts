@@ -68,3 +68,31 @@ describe("誰・何についての投稿か", () => {
     });
   });
 });
+
+describe("写っている人を確かめていない画像（決定記録 0081・0084）", () => {
+  it("本人の画像だけを残すものは、写っていないと決めた画像を数えない", async () => {
+    const { untaggedImages } = await import("../src/source/summarize.ts");
+    const draft = {
+      post: { title: "架空のメンバーのブログ" },
+      assets: [
+        { ref: "p1", media_type: "image" },
+        { ref: "p2", media_type: "image" },
+      ],
+      links: [
+        {
+          from: { asset: "p1" },
+          to_type: "entity",
+          to_id: "00000000-0000-4000-8000-000000000001",
+          role: "appears",
+          origin: "rule",
+          confidence: 0,
+          accepted: false,
+        },
+      ],
+    } as unknown as Parameters<typeof untaggedImages>[0];
+    // 振り分けを通らないものは、写っていないと決めた画像も素材になるので数える
+    expect(untaggedImages(draft)).toBe(2);
+    // 振り分けで残したものは、決めていない p2 だけを数える
+    expect(untaggedImages(draft, true)).toBe(1);
+  });
+});

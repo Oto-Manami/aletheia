@@ -430,6 +430,11 @@ export function createApp(
         "i.reviewed_at",
         "i.review_note",
         reviewerName,
+        // 本人が写っている画像だけを残すものか（usesChosenImagesOnly と同じ条件。決定記録 0037・0040・0084）
+        sql<boolean>`(coalesce(ch.config @> '{"chosen_images_only": true}', false) or exists (
+          select 1 from public.coverage_checks k
+          where k.channel_id = i.channel_id and k.external_id = i.external_id and k.result = 'mention'
+        ))`.as("chosen_images_only"),
       ])
       .where("i.state", "=", q.data.state)
       .$if(q.data.kind !== undefined, (query) => query.where("ch.kind", "=", q.data.kind!))

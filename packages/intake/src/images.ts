@@ -1,13 +1,15 @@
-// 承認のときの画像の規則（設計書 決定記録 0035・0037・0040）
+// 承認のときの画像の規則（設計書 決定記録 0035・0037・0040・0084）
 //
-// 次のものは、写っている人を付けた画像・動画（appears を採用したもの）だけを素材として残す。記事のページ
-// （webpage）・本文（text）などはすべて残す（動画を含めたのは決定記録 0057）。
+// 次のものは、本人（蓄積対象の人物）が写っていると付けた画像・動画（本人への appears を採用したもの）だけを
+// 素材として残す。ほかのメンバーだけが写っている画像は残さない（決定記録 0084）。記事のページ（webpage）・
+// 本文（text）などはすべて残す（動画を含めたのは決定記録 0057）。
 // - 振り分け（全件を取り込む経路。メンバーのブログ・公式サイトのニュースなど）で「言及あり」として残したもの
 // - 情報源の設定（channels.config.chosen_images_only = true）があるもの。経路を問わない（Discord の入口を含む）
 // それ以外（本人のブログ・人が送った下書きなど）は、すべての画像を残す。
 // どの画面から承認しても（振り分け・承認の画面）この規則を通るよう、承認の処理で当てる。
 
 import type { Database } from "@aletheia/db/client";
+import { sql } from "kysely";
 import type { Draft } from "./draft.ts";
 
 /** 情報源の設定のうち、写っている人を付けた画像だけを残すかの印（決定記録 0040） */
@@ -46,15 +48,35 @@ export async function usesChosenImagesOnly(
 /** 写っている人を付けて選ぶ素材（画像と動画。決定記録 0057） */
 export const CHOSEN_MEDIA_TYPES: readonly string[] = ["image", "video"];
 
+/** 蓄積対象の人物（本人）の ID。画像を残すかを決めるのに使う（決定記録 0084） */
+export async function archiveSubjectIds(db: Pick<Database, "selectFrom">): Promise<Set<string>> {
+  const rows = await db
+    .selectFrom("entities")
+    .select("id")
+    .where("type", "=", "person")
+    .where("merged_into", "is", null)
+    .where(sql<boolean>`attributes @> '{"archive_subject": true}'`)
+    .execute();
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
- * 写っている人を付けていない画像・動画を、下書きの素材から外す。外した素材から出ている紐付けも外す。
+ * 本人が写っていると付けていない画像・動画を、下書きの素材から外す。外した素材から出ている紐付けも外す。
+ * subjectIds が空（蓄積対象の人物が決まっていない）なら、写っている人（誰でも）を付けたものを残す。
  * 外さなかった素材のファイル（仮置き）は承認の後に保存し、外した素材のファイル（動画の表紙の画像を含む）は
  * 保存せずに消す（apps/api の finalizeApprovedFiles）
  */
-export function onlyChosenImages(draft: Draft): Draft {
+export function onlyChosenImages(draft: Draft, subjectIds: ReadonlySet<string> = new Set()): Draft {
   const assetOf = (l: Draft["links"][number]) => (l.from === "post" ? null : l.from.asset);
   const chosen = new Set(
-    draft.links.filter((l) => l.role === "appears" && l.accepted !== false).map(assetOf),
+    draft.links
+      .filter(
+        (l) =>
+          l.role === "appears" &&
+          l.accepted !== false &&
+          (subjectIds.size === 0 || subjectIds.has(l.to_id)),
+      )
+      .map(assetOf),
   );
   const dropped = new Set(
     draft.assets

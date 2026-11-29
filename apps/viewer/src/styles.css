@@ -5996,3 +5996,15 @@ button.participation {
     margin-bottom: 10px;
   }
 }
+
+/* 本人が写っていないので素材にならない写真（決定記録 0084） */
+.photo-tag-skip {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 11px;
+}

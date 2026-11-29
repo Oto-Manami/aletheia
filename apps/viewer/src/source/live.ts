@@ -111,6 +111,8 @@ interface IntakeRow {
   draft: DraftInput;
   reviewed_at?: string | null;
   reviewed_by_name?: string | null;
+  /** 本人が写っている画像だけを残すものか（決定記録 0037・0084） */
+  chosen_images_only?: boolean;
 }
 
 interface IntakeDetailRow {
@@ -265,7 +267,8 @@ function summarize(row: IntakeRow): IntakeSummary {
     assetCount: (row.draft.assets ?? []).length,
     warningCount: draftWarnings(row.draft).length,
     reviewReasons: reviewReasons(row.draft),
-    untaggedImages: untaggedImages(row.draft),
+    untaggedImages: untaggedImages(row.draft, row.chosen_images_only === true),
+    chosenImagesOnly: row.chosen_images_only === true,
     reviewedAt: row.reviewed_at ?? null,
     reviewedByName: row.reviewed_by_name ?? null,
   };
