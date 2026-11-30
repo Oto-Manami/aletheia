@@ -204,50 +204,61 @@ export function IntakePage() {
             </button>
           ))}
         </div>
-        <label className="intake-sort">
-          情報源の種類
-          <select value={kind} onChange={(e) => choose({ kind: e.target.value })}>
-            <option value="">すべて{kinds.status === "ready" && `（${kindTotal}）`}</option>
-            {kindOptions.map((k) => (
-              <option key={k} value={k}>
-                {channelKindLabel(k)}（{kindCounts.find((c) => c.kind === k)?.count ?? 0}）
-              </option>
-            ))}
-          </select>
-        </label>
-        {viewer.isAdmin && <Redetect onDone={() => layout.changed()} />}
-        {viewer.isAdmin && state === "pending" && list.status === "ready" && (
-          <BulkApprove
-            items={list.data}
-            isQueued={(id) => {
-              const e = entryOf(id);
-              return e !== undefined && e.status !== "failed";
-            }}
-            onApprove={(items) => {
-              for (const item of items) {
-                layout.decisions.enqueue({
-                  id: item.id,
-                  title: item.title,
-                  decision: "approve",
-                  // 貼り直しで置き換わっていたら、古い内容のまま承認しない（決定記録 0054）
-                  basedOn: item.capturedAt,
-                });
-              }
-            }}
-          />
+        {/* 絞り込みと並べ方は 1 行に、運営者の操作はその下に小さくまとめ、一覧を縦に長く見せる */}
+        <div className="intake-filters">
+          <label className="intake-sort">
+            種類
+            <select
+              aria-label="情報源の種類"
+              value={kind}
+              onChange={(e) => choose({ kind: e.target.value })}
+            >
+              <option value="">すべて{kinds.status === "ready" && `（${kindTotal}）`}</option>
+              {kindOptions.map((k) => (
+                <option key={k} value={k}>
+                  {channelKindLabel(k)}（{kindCounts.find((c) => c.kind === k)?.count ?? 0}）
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="intake-sort">
+            並べ方
+            <select value={sort} onChange={(e) => choose({ sort: e.target.value as IntakeSort })}>
+              {sorts.options.map((s) => (
+                <option key={s.sort} value={s.sort}>
+                  {s.sort === sorts.initial ? `${s.label}（既定）` : s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {viewer.isAdmin && (
+          <div className="intake-tools">
+            <Redetect onDone={() => layout.changed()} />
+            {state === "pending" && list.status === "ready" && (
+              <BulkApprove
+                items={list.data}
+                isQueued={(id) => {
+                  const e = entryOf(id);
+                  return e !== undefined && e.status !== "failed";
+                }}
+                onApprove={(items) => {
+                  for (const item of items) {
+                    layout.decisions.enqueue({
+                      id: item.id,
+                      title: item.title,
+                      decision: "approve",
+                      // 貼り直しで置き換わっていたら、古い内容のまま承認しない（決定記録 0054）
+                      basedOn: item.capturedAt,
+                    });
+                  }
+                }}
+              />
+            )}
+          </div>
         )}
-        <label className="intake-sort">
-          並べ方
-          <select value={sort} onChange={(e) => choose({ sort: e.target.value as IntakeSort })}>
-            {sorts.options.map((s) => (
-              <option key={s.sort} value={s.sort}>
-                {s.sort === sorts.initial ? `${s.label}（既定）` : s.label}
-              </option>
-            ))}
-          </select>
-        </label>
         {list.status === "ready" && list.data.length >= 200 && (
-          <p className="quiet">
+          <p className="quiet intake-cap">
             200 件まで出しています。並べ方を変えると、ほかの下書きも見られます。
           </p>
         )}

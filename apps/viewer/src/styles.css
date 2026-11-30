@@ -631,7 +631,7 @@ select:disabled {
 
 .split {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: 24px;
   max-width: 1440px;
   margin: 0 auto;
@@ -642,7 +642,7 @@ select:disabled {
   position: sticky;
   top: 0;
   display: grid;
-  gap: 14px;
+  gap: 10px;
 }
 
 .split-list .page-head {
@@ -2098,12 +2098,20 @@ a.tab {
     display: none;
   }
 
-  /* 見出し・絞り込みは止めたまま、一覧だけをスクロールする（一覧の枠は、欄の高さに合わせて縮む） */
-  .split-list > .intake-list,
+  /* 出来事は、見出し・絞り込みは止めたまま、一覧だけをスクロールする（一覧の枠は、欄の高さに合わせて縮む） */
   .split-list > .event-list {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /*
+   * 承認の一覧は、見出し・絞り込みごと欄全体をスクロールする。一覧の枠の中だけをスクロールすると、上の操作の
+   * 分だけ枠が低くなり、下書きが 2〜3 件しか見えなかった
+   */
+  .split-list > .intake-list {
+    min-height: auto;
+    overflow: visible;
   }
 }
 
@@ -5422,8 +5430,51 @@ button.participation {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 8px 0;
+  font-size: 12px;
+}
+
+/* 承認の一覧の上: 種類と並べ方を 1 行に、運営者の操作を小さく（一覧を縦に長く見せる） */
+.intake-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.intake-filters .intake-sort {
+  margin: 0;
+}
+
+.intake-filters select {
+  height: 30px;
   font-size: 13px;
+}
+
+.intake-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.intake-tools .button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.intake-tools .bulk-approve-open {
+  margin: 0;
+  font-size: 12px;
+}
+
+.intake-tools .bulk-approve {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.intake-cap {
+  margin: 0;
+  font-size: 12px;
 }
 
 /* 人物の一覧と人物の画面（決定記録 0079） */
