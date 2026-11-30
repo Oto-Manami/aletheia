@@ -6008,3 +6008,9 @@ button.participation {
   color: #fff;
   font-size: 11px;
 }
+
+/* 承認の画面の画像を原寸で見る（一覧は縮めた画像） */
+.source-full {
+  margin-left: 8px;
+  font-size: 12px;
+}

@@ -26,7 +26,7 @@
 // | GET      | /assets/:id/thumbnail     | 素材の縮めた画像（一覧用。保存した原本から作る） |
 // | GET/POST | /posts/:id/edit           | 取り込んだ投稿を直す（運営者。post-edit.ts。決定記録 0076） |
 // | POST     | /files/staging            | ファイルを承認待ちの場所に保存する |
-// | GET      | /intake/:id/files/:sha256 | 下書きに付いた仮置きのファイルの中身（作業者・運営者） |
+// | GET      | /intake/:id/files/:sha256 | 下書きに付いた仮置きのファイルの中身（作業者・運営者）。?size=thumb で縮めた画像 |
 // | GET/POST | /events・/entities        | 出来事と作品・相手を作る・直す（events.ts） |
 // | GET/POST | /songs                    | 楽曲リスト（songs.ts） |
 // | GET      | /dashboard                | ダッシュボード（dashboard.ts） |
@@ -92,6 +92,7 @@ import { registerPostEditRoutes } from "./post-edit.ts";
 import { registerPeopleRoutes } from "./people.ts";
 import { registerParticipationRoutes } from "./participation.ts";
 import { registerWorkGroupingRoutes } from "./work-grouping.ts";
+import { shrink, THUMBNAIL_CONTENT_TYPE } from "./thumbnails.ts";
 import { listTriage, SOURCE_KINDS, triageListQuery } from "./triage-list.ts";
 import {
   assertStagedFiles,
@@ -559,6 +560,21 @@ export function createApp(
       .executeTakeFirst();
     const file = item ? await readStagedFile(files, item.staged_files, sha256) : null;
     if (!file) throw new HTTPException(404, { message: "見つかりません" });
+    // 承認の画面の一覧には、縮めた画像を返す。原寸の画像を何十枚も並べると、スマホでは画像を広げる
+    // メモリが足りなくなり、画面が白くなる（縮められない画像は原本を返す）
+    if (c.req.query("size") === "thumb" && (file.contentType ?? "").startsWith("image/")) {
+      const small = await shrink(file.bytes).catch(() => null);
+      if (small) {
+        return new Response(small, {
+          headers: {
+            "content-type": THUMBNAIL_CONTENT_TYPE,
+            "content-length": String(small.byteLength),
+            "cache-control": "private, max-age=86400, immutable",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
+    }
     return new Response(file.bytes, {
       headers: {
         "content-type": file.contentType ?? "application/octet-stream",
