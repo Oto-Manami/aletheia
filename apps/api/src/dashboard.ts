@@ -67,7 +67,7 @@ async function tasksOf(db: Database, subjectId: string | null) {
     ),
     rows<{ id: string; title: string | null; published_at: string | null; files: string }>(
       db,
-      sql`select p.id, p.title, coalesce(p.published_at::text, p.published_date::text) as published_at,
+      sql`select p.id, public.display_title(p) as title, coalesce(p.published_at::text, p.published_date::text) as published_at,
             count(*) as files
           from public.assets a join public.posts p on p.id = a.post_id
           where a.file_policy = 'stored' and a.media_type <> 'text'
@@ -271,7 +271,7 @@ async function recentOf(db: Database) {
       reviewed_at: string;
     }>(
       db,
-      sql`select p.id as post_id, p.title, ch.name as channel, i.reviewed_at::text as reviewed_at
+      sql`select p.id as post_id, public.display_title(p) as title, ch.name as channel, i.reviewed_at::text as reviewed_at
         from public.intake_items i
         join public.channels ch on ch.id = i.channel_id
         left join public.posts p on p.channel_id = i.channel_id and p.external_id = i.external_id
