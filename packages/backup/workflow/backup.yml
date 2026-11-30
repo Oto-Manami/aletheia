@@ -3,13 +3,16 @@
 # 非公開のリポジトリ Oto-Manami/aletheia-backup の .github/workflows/backup.yml に置く。
 # aletheia（公開）には置かない（実行の記録と鍵を公開しないため）。
 #
-# 毎日: 書き出して Drive の _backup/db/<日付>/ に置く
+# 毎日: 書き出して Drive の _backup/db/<日付>/ に置く。R2 の Secrets があれば R2 の同じ場所にも置く
 # 毎週（日曜）: 同じものを、このリポジトリの db/ にコミットする（過去の分は Git の履歴に残る）
 #
 # Secrets（値はパスワード管理アプリに保管し、ここには書かない）
 #   BACKUP_DATABASE_URL   バックアップ用のロール（aletheia_backup）の接続先。Supabase の Session pooler のもの
 #   GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET・GOOGLE_REFRESH_TOKEN・DRIVE_ROOT_FOLDER_ID
 #                         ファイル実体と同じ、専用アカウントの Drive の設定
+#   R2_ACCOUNT_ID・R2_ACCESS_KEY_ID・R2_SECRET_ACCESS_KEY・R2_BUCKET
+#                         Cloudflare R2 の置き場（決定記録 0086）。バックアップのバケットだけに絞った鍵。
+#                         無ければ R2 に置く手順を飛ばす
 
 name: backup
 
@@ -36,6 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      # R2 の Secrets があるときだけ、R2 にも置く（決定記録 0086）
+      HAS_R2: ${{ secrets.R2_BUCKET != '' }}
       # データベースと同じか、より新しい版の pg_dump を使う
       PG_MAJOR: "17"
     steps:
@@ -80,6 +85,17 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           DRIVE_ROOT_FOLDER_ID: ${{ secrets.DRIVE_ROOT_FOLDER_ID }}
         run: pnpm --silent --filter @aletheia/backup backup upload --from "$RUNNER_TEMP/db"
+
+      # Drive に置けなかった日も、書き出せていれば R2 に置く（決定記録 0086）
+      - name: R2 に置く
+        if: ${{ !cancelled() && steps.create.outcome == 'success' && env.HAS_R2 == 'true' }}
+        working-directory: aletheia
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: pnpm --silent --filter @aletheia/backup backup upload --from "$RUNNER_TEMP/db" --to r2
 
       # Drive に置けなかった日も、書き出せていればコミットする（ジョブは失敗のまま通知される）
       - name: コミットするか決める（日曜、または手動で指定したとき）
