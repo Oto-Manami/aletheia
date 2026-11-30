@@ -709,7 +709,7 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       images: { asset_id: string; file_asset_id: string | null }[];
     }>`
       select distinct on (p.id)
-        p.id as post_id, p.title, p.url, p.published_at, p.published_date,
+        p.id as post_id, public.display_title(p) as title, p.url, p.published_at, p.published_date,
         ch.name as channel_name, ch.kind as channel_kind, l.role,
         -- 投稿の画像の素材（並び順）。原本を保存している素材（記録だけの素材は、同じ画像を保存している素材）
         coalesce((

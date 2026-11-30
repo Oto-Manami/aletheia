@@ -156,7 +156,7 @@ function imagesOf(workId: string, subjectId: string | null) {
           limit 1
         )
       end as file_asset_id,
-      p.id as post_id, p.title as post_title, p.published_at::text as published_at,
+      p.id as post_id, public.display_title(p) as post_title, p.published_at::text as published_at,
       p.published_date::text as published_date, ch.name as channel_name,
       we.id as event_id, we.title as event_title, we.starts_on::text as event_starts_on,
       exists (

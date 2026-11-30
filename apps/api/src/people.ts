@@ -202,7 +202,7 @@ export function registerPeopleRoutes(app: Hono<AuthEnv>, db: Database): void {
           s.value_date::text as value_date, s.stated_on::text as stated_on,
           s.valid_from::text as valid_from, s.valid_to::text as valid_to, s.speaker_type,
           s.speaker_entity_id as speaker_id, se.canonical_name as speaker_name,
-          a.post_id, p.title as post_title, s.classification::text as classification
+          a.post_id, public.display_title(p) as post_title, s.classification::text as classification
         from public.statements s
         left join public.entities ve on ve.id = s.value_entity_id
         left join public.entities se on se.id = s.speaker_entity_id
@@ -317,7 +317,7 @@ export function registerPeopleRoutes(app: Hono<AuthEnv>, db: Database): void {
       images: string;
       text: string | null;
     }>`
-      select p.id, p.title, ${postDate} as date,
+      select p.id, public.display_title(p) as title, ${postDate} as date,
         case when p.published_at is null then p.published_date_precision::text end as precision,
         ch.name as channel_name, ch.kind as channel_kind,
         coalesce(p.availability, ch.availability)::text as availability,
@@ -368,7 +368,7 @@ export function registerPeopleRoutes(app: Hono<AuthEnv>, db: Database): void {
       speaker_type: string | null;
       evidences: unknown[];
     }>`
-      select p.id as post_id, p.title, ${postDate} as date,
+      select p.id as post_id, public.display_title(p) as title, ${postDate} as date,
         case when p.published_at is null then p.published_date_precision::text end as precision,
         ch.name as channel_name, ch.kind as channel_kind,
         m.speaker_id, sp.canonical_name as speaker_name, m.speaker_type::text as speaker_type,

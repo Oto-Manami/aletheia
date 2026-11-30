@@ -174,6 +174,8 @@ function approveOutcome(res: ApproveResponse): ApproveOutcome {
 interface PostRow {
   id: string;
   title: string | null;
+  /** 題名が無ければ「書いた人 日時」（public.display_title。表示用） */
+  display_title?: string | null;
   published_at: string | null;
   published_date: string | null;
   published_date_precision: string | null;
@@ -1427,6 +1429,8 @@ export class LiveSource implements ArchiveSource {
       post_id: string | null;
       posts: {
         title: string | null;
+        /** 題名が無ければ「書いた人 日時」（public.display_title） */
+        display_title?: string | null;
         published_at: string | null;
         published_date: string | null;
         channels: { name: string } | null;
@@ -1434,7 +1438,9 @@ export class LiveSource implements ArchiveSource {
     }>(
       await this.supabase
         .from("assets")
-        .select("id, post_id, posts(title, published_at, published_date, channels(name))")
+        .select(
+          "id, post_id, posts(title, display_title, published_at, published_date, channels(name))",
+        )
         .in(
           "id",
           hits.map((h) => h.asset_id),
@@ -1445,7 +1451,7 @@ export class LiveSource implements ArchiveSource {
       return {
         assetId: h.asset_id,
         postId: a?.post_id ?? null,
-        postTitle: a?.posts?.title ?? null,
+        postTitle: a?.posts?.display_title ?? a?.posts?.title ?? null,
         channelName: a?.posts?.channels?.name ?? "",
         date: a?.posts?.published_at ?? a?.posts?.published_date ?? null,
         textType: h.text_type,
@@ -1521,7 +1527,7 @@ export class LiveSource implements ArchiveSource {
     let q = this.supabase
       .from("assets")
       .select(
-        "id, media_type, title, attributes, created_at, posts!inner(id, title, url, published_at, published_date, channel_id, channels(name)), asset_files(variant, provider, storage_key, byte_size)",
+        "id, media_type, title, attributes, created_at, posts!inner(id, title, display_title, url, published_at, published_date, channel_id, channels(name)), asset_files(variant, provider, storage_key, byte_size)",
       )
       .neq("file_policy", "reference_only")
       .order("created_at", { ascending: false });
@@ -1537,6 +1543,7 @@ export class LiveSource implements ArchiveSource {
       posts: {
         id: string;
         title: string | null;
+        display_title?: string | null;
         url: string | null;
         published_at: string | null;
         published_date: string | null;
@@ -1555,7 +1562,7 @@ export class LiveSource implements ArchiveSource {
       return {
         id: a.id,
         postId: a.posts?.id ?? null,
-        postTitle: a.posts?.title ?? null,
+        postTitle: a.posts?.display_title ?? a.posts?.title ?? null,
         channelName: a.posts?.channels?.name ?? "",
         publishedAt: a.posts?.published_at ?? null,
         publishedDate: a.posts?.published_date ?? null,
@@ -1582,7 +1589,7 @@ export class LiveSource implements ArchiveSource {
       await this.supabase
         .from("posts")
         .select(
-          "id, title, published_at, published_date, published_date_precision, url, archived_url, captured_at, availability, classification, channels(name, availability)",
+          "id, title, display_title, published_at, published_date, published_date_precision, url, archived_url, captured_at, availability, classification, channels(name, availability)",
         )
         .eq("id", id),
     );
@@ -1643,7 +1650,7 @@ export class LiveSource implements ArchiveSource {
     }));
     return {
       id: post.id,
-      title: post.title,
+      title: post.display_title ?? post.title,
       channelName: post.channels?.name ?? "",
       publishedAt: post.published_at,
       publishedDate: post.published_date,
