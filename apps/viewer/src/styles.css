@@ -2065,6 +2065,11 @@ a.tab {
  * 戻ってしまうため
  */
 @media (min-width: 1081px) {
+  /* 一覧と中身を並べる画面では、画面全体はスクロールしない（はみ出したものがあっても空白を出さない） */
+  body:has(.main > .split) {
+    overflow: hidden;
+  }
+
   .main:has(> .split) {
     display: flex;
     flex-direction: column;
@@ -2080,9 +2085,14 @@ a.tab {
     grid-template-rows: minmax(0, 1fr);
   }
 
+  /*
+   * 欄はそれぞれの中でスクロールする。position: relative にして、中の絶対配置の要素（読み上げ用に隠したラベル
+   * など）の基準を欄にする。基準が画面全体（body）だと、欄の中の下の方にある要素の分だけ画面全体が縦に長くなり、
+   * いちばん右のスクロールバーを動かすと、ページ全体が上に動いて白い空白が出ていた
+   */
   .split-list,
   .split-detail {
-    position: static;
+    position: relative;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
