@@ -1,4 +1,5 @@
 // ファイルの承認待ちへの保存と、承認・却下の後の移動
+import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { seed } from "@aletheia/db/testing/fixtures";
 import { describe, expect, it, vi } from "vitest";
@@ -536,6 +537,35 @@ describe("下書きに付いた仮置きのファイルを見せる", () => {
       const other = "0".repeat(64);
       expect((await ctx.call("GET", `/intake/${id}/files/${other}`)).status).toBe(404);
       expect((await ctx.call("GET", `/intake/${id}/files/not-a-hash`)).status).toBe(400);
+    }));
+});
+
+describe("承認の画面に出す縮めた画像", () => {
+  it("?size=thumb なら、画像を縮めて返す。縮められないものは原本を返す", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const big = new Uint8Array(
+        await sharp({ create: { width: 2000, height: 1500, channels: 3, background: "#6688aa" } })
+          .jpeg()
+          .toBuffer(),
+      );
+      const res = await ctx.upload(
+        "/files/staging?route=discord&ref=1201&index=1&name=big.jpg",
+        big,
+        "image/jpeg",
+      );
+      const real = (await res.json()) as StagedFile;
+      const fake = await stage(ctx, "1202");
+      const id = await intakeWith(ctx, d, [real, fake]);
+
+      const thumb = await ctx.call("GET", `/intake/${id}/files/${real.sha256}?size=thumb`);
+      expect(thumb.status).toBe(200);
+      expect(thumb.headers.get("content-type")).toBe("image/webp");
+      const meta = await sharp(Buffer.from(await thumb.arrayBuffer())).metadata();
+      expect(Math.max(meta.width ?? 0, meta.height ?? 0)).toBe(480);
+      // 画像として読めないものは、原本のまま
+      const raw = await ctx.call("GET", `/intake/${id}/files/${fake.sha256}?size=thumb`);
+      expect(new Uint8Array(await raw.arrayBuffer())).toEqual(photo);
     }));
 });
 

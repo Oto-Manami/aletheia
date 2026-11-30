@@ -15,6 +15,8 @@ export interface CaptureAsset {
   byteSize: number | null;
   openUrl: string | null;
   inlineHtml: string | null;
+  /** 保存したページを、押したときに読んで見せる URL を返す（承認待ちの取り込んだファイル） */
+  loadUrl?: (() => Promise<string>) | null;
 }
 
 export interface CaptureRow {

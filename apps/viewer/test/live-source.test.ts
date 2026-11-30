@@ -131,3 +131,32 @@ describe("本番の窓口", () => {
     expect(openUrlOf(undefined)).toBeNull();
   });
 });
+
+describe("承認の画面のファイル", () => {
+  it("画像は縮めた画像で読み、保存したページは開いたときには読まない", async () => {
+    const fetchMock = vi.fn<(url: URL, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(new Response(new Blob(["x"]), { status: 200 })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new LiveSource(fakeSupabase("user-token"), "https://api.example.test");
+    const stop = source.loadIntakeFiles(
+      {
+        id: "d1",
+        draft: {
+          version: 1,
+          post: { classification: "public" },
+          assets: [
+            { ref: "img", media_type: "image", sha256: "a".repeat(64) },
+            { ref: "page", media_type: "webpage", sha256: "b".repeat(64) },
+          ],
+        },
+      } as unknown as Parameters<typeof source.loadIntakeFiles>[0],
+      () => {},
+    );
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    stop();
+    expect(fetchMock.mock.calls.map(([url]) => url.toString())).toEqual([
+      `https://api.example.test/intake/d1/files/${"a".repeat(64)}?size=thumb`,
+    ]);
+  });
+});

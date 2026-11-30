@@ -105,6 +105,76 @@ function MediaBlock({
   );
 }
 
+/**
+ * 画像 1 枚。一覧には縮めた画像を出し、押したときだけ原寸を読む（原寸を何十枚も並べると、スマホでは画像を
+ * 広げるメモリが足りなくなって画面が白くなるため）。原寸は閉じると捨てる
+ */
+function ImageFigure({
+  asset,
+  preview,
+  alt,
+  caption,
+  isPrivate,
+  loadMedia,
+}: {
+  asset: DraftAsset;
+  preview: string | undefined;
+  alt: string;
+  caption: string;
+  isPrivate: boolean;
+  loadMedia: ((sha256: string) => Promise<string>) | undefined;
+}) {
+  const [full, setFull] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(
+    () => () => {
+      if (full) URL.revokeObjectURL(full);
+    },
+    [full],
+  );
+  const sha256 = asset.sha256;
+  const canOpen = asset.media_type === "image" && Boolean(sha256 && loadMedia);
+  return (
+    <figure className={`source-figure ${isPrivate ? "is-private" : ""}`}>
+      {full ? (
+        <img src={full} alt={alt} />
+      ) : preview ? (
+        <img src={preview} alt={alt} loading="lazy" />
+      ) : (
+        <div className="source-missing">
+          {MEDIA_LABELS[asset.media_type]}（表示できるファイルがありません）
+        </div>
+      )}
+      {(caption || isPrivate || canOpen) && (
+        <figcaption>
+          {caption}
+          {isPrivate && <span className="tag tag-private">非公開</span>}
+          {canOpen && (
+            <button
+              type="button"
+              className="link-button source-full"
+              disabled={busy}
+              onClick={() => {
+                if (full) {
+                  setFull(null);
+                  return;
+                }
+                setBusy(true);
+                loadMedia!(sha256!)
+                  .then(setFull)
+                  .catch(() => undefined)
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {busy ? "読み込んでいます" : full ? "縮めた画像に戻す" : "原寸で見る"}
+            </button>
+          )}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 function AssetBlock({
   asset,
   preview,
@@ -125,21 +195,14 @@ function AssetBlock({
   }
   if (asset.media_type === "image" || asset.media_type === "document") {
     return (
-      <figure className={`source-figure ${isPrivate ? "is-private" : ""}`}>
-        {preview ? (
-          <img src={preview} alt={asset.description ?? caption} loading="lazy" />
-        ) : (
-          <div className="source-missing">
-            {MEDIA_LABELS[asset.media_type]}（表示できるファイルがありません）
-          </div>
-        )}
-        {(caption || isPrivate) && (
-          <figcaption>
-            {caption}
-            {isPrivate && <span className="tag tag-private">非公開</span>}
-          </figcaption>
-        )}
-      </figure>
+      <ImageFigure
+        asset={asset}
+        preview={preview}
+        alt={asset.description ?? caption}
+        caption={caption}
+        isPrivate={isPrivate}
+        loadMedia={loadMedia}
+      />
     );
   }
 
@@ -186,6 +249,11 @@ export function SourcePreview({
       byteSize: a.byte_size ?? null,
       openUrl: null,
       inlineHtml: pageHtml[a.ref] ?? null,
+      // 取り込んだページは、押したときに読む（大きいため。画面を開いたときには読まない）
+      loadUrl:
+        a.media_type === "webpage" && !pageHtml[a.ref] && a.sha256 && loadMedia
+          ? () => loadMedia(a.sha256!)
+          : null,
     })),
   });
   return (

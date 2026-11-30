@@ -501,14 +501,16 @@ export class LiveSource implements ArchiveSource {
   }
 
   loadIntakeFiles(detail: IntakeDetail, onFile: (file: IntakeFile) => void): () => void {
-    // 取り込んだファイルがある素材（SHA-256 が付いている画像と、保存した Web ページ）と、動画の表紙の画像
+    // 取り込んだ画像（SHA-256 が付いているもの）と、動画の表紙の画像を、縮めた画像で読む。原寸の画像を
+    // 何十枚も並べると、スマホでは画像を広げるメモリが足りなくなり、画面が白くなる。原寸は押したときに読む。
+    // 保存した Web ページ（数 MB〜十数 MB）は、「保存した原文を見る」を押したときに読む（loadIntakeMedia）
     const targets = (detail.draft.assets ?? []).flatMap((a) => {
       const poster = a.attributes?.["poster_sha256"];
       if (a.media_type === "video" && typeof poster === "string") {
         return [{ ref: a.ref, sha256: poster, page: false }];
       }
-      return a.sha256 && (a.media_type === "image" || a.media_type === "webpage")
-        ? [{ ref: a.ref, sha256: a.sha256, page: a.media_type === "webpage" }]
+      return a.sha256 && a.media_type === "image"
+        ? [{ ref: a.ref, sha256: a.sha256, page: false }]
         : [];
     });
     const urls: string[] = [];
@@ -517,7 +519,7 @@ export class LiveSource implements ArchiveSource {
       for (let t = targets.shift(); t && !stopped; t = targets.shift()) {
         try {
           const blob = await this.apiBlob(
-            `/intake/${encodeURIComponent(detail.id)}/files/${t.sha256}`,
+            `/intake/${encodeURIComponent(detail.id)}/files/${t.sha256}${t.page ? "" : "?size=thumb"}`,
           );
           if (stopped) return;
           if (t.page) {
