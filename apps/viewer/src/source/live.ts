@@ -329,6 +329,13 @@ export class LiveSource implements ArchiveSource {
    */
   private readonly thumbnailBlobs = new Map<string, Blob>();
   private static readonly THUMBNAIL_LIMIT = 600;
+  /**
+   * 縮めた画像の期限つきの URL（置き場が R2 のとき。決定記録 0086）。画像は R2 から直接読み、
+   * ブラウザが覚える。URL は期限の 10 分前まで使い回す
+   */
+  private readonly thumbnailUrls = new Map<string, { url: string; until: number }>();
+  /** API が URL を返せない（置き場が R2 でない）と分かったら、画像の中身を API から読む */
+  private thumbnailUrlUnsupported = false;
 
   async assetThumbnail(assetId: string): Promise<{ url: string; release: () => void } | null> {
     const known = this.thumbnailBlobs.get(assetId);
@@ -338,12 +345,36 @@ export class LiveSource implements ArchiveSource {
       const url = URL.createObjectURL(known);
       return { url, release: () => URL.revokeObjectURL(url) };
     }
+    const signed = this.thumbnailUrls.get(assetId);
+    if (signed && signed.until > Date.now()) return { url: signed.url, release: () => {} };
     if (this.thumbnailSlots === 0) {
       await new Promise<void>((resolve) => this.thumbnailWaiters.push(resolve));
     } else {
       this.thumbnailSlots--;
     }
     try {
+      if (!this.thumbnailUrlUnsupported) {
+        try {
+          const { url, expires_at } = await this.api<{ url?: unknown; expires_at?: unknown }>(
+            "GET",
+            `/assets/${encodeURIComponent(assetId)}/thumbnail-url`,
+          );
+          const until = typeof expires_at === "string" ? Date.parse(expires_at) - 10 * 60_000 : NaN;
+          if (typeof url !== "string" || !url.startsWith("https://") || !(until > Date.now())) {
+            throw new SourceError("縮めた画像の URL を読めませんでした");
+          }
+          this.thumbnailUrls.set(assetId, { url, until });
+          while (this.thumbnailUrls.size > LiveSource.THUMBNAIL_LIMIT) {
+            const oldest = this.thumbnailUrls.keys().next().value;
+            if (oldest === undefined) break;
+            this.thumbnailUrls.delete(oldest);
+          }
+          return { url, release: () => {} };
+        } catch (e) {
+          if (!(e instanceof SourceError && e.status === 501)) throw e;
+          this.thumbnailUrlUnsupported = true;
+        }
+      }
       const blob = await this.apiBlob(`/assets/${encodeURIComponent(assetId)}/thumbnail`);
       this.thumbnailBlobs.set(assetId, blob);
       while (this.thumbnailBlobs.size > LiveSource.THUMBNAIL_LIMIT) {
@@ -2086,10 +2117,12 @@ export class LiveSource implements ArchiveSource {
   /** 覚えた縮めた画像を捨てる（ログアウト・利用者が替わったとき） */
   forgetThumbnails(): void {
     this.thumbnailBlobs.clear();
+    this.thumbnailUrls.clear();
   }
 
   async removeAsset(assetId: string): Promise<void> {
     this.thumbnailBlobs.delete(assetId);
+    this.thumbnailUrls.delete(assetId);
     await this.api("POST", `/assets/${encodeURIComponent(assetId)}/remove`, {});
   }
 

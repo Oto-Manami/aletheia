@@ -278,8 +278,11 @@ export class R2FileStore implements FileStore, FolderStore {
     return key.split("/").slice(0, -1);
   }
 
-  /** 期限つきの URL（読むだけ）。期限は 1 秒〜7 日 */
-  presignGet(key: string, expiresSeconds: number): string {
+  /**
+   * 期限つきの URL（読むだけ）。期限は 1 秒〜7 日。at を渡すと、その時刻に署名したことにする
+   * （同じ時刻なら同じ URL になり、ブラウザが覚えたものを使い回せる）
+   */
+  presignGet(key: string, expiresSeconds: number, at: Date = this.now()): string {
     const expires = Math.min(Math.max(Math.floor(expiresSeconds), 1), MAX_EXPIRES);
     return presignUrl(
       {
@@ -290,7 +293,7 @@ export class R2FileStore implements FileStore, FolderStore {
         secretAccessKey: this.options.secretAccessKey,
         region: REGION,
         service: SERVICE,
-        now: this.now(),
+        now: at,
       },
       expires,
     );

@@ -94,7 +94,14 @@ describe("画面のデータを覚える", () => {
     const supabase = {
       auth: { getSession: () => Promise.resolve({ data: { session: { access_token: "t" } } }) },
     } as unknown as SupabaseClient;
-    const fetchMock = vi.fn(() => Promise.resolve(new Response("x")));
+    // 置き場が R2 でない API は、URL を 501 で断り、画像の中身を返す
+    const fetchMock = vi.fn((input: URL) =>
+      Promise.resolve(
+        input.pathname.endsWith("/thumbnail-url")
+          ? Response.json({ error: "縮めた画像の URL は使えません" }, { status: 501 })
+          : new Response("x"),
+      ),
+    );
     vi.stubGlobal("fetch", fetchMock);
     URL.createObjectURL = () => "blob:x";
     URL.revokeObjectURL = () => undefined;
@@ -102,6 +109,28 @@ describe("画面のデータを覚える", () => {
     const id = "11111111-1111-4111-8111-111111111111";
     expect(await source.assetThumbnail(id)).not.toBeNull();
     expect(await source.assetThumbnail(id)).not.toBeNull();
+    // URL を 1 回断られたら、次からは問い合わせない
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    source.forgetThumbnails();
+    await source.assetThumbnail(id);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("縮めた画像の置き場が R2 なら、期限つきの URL をそのまま出し、期限の前まで使い回す（決定記録 0086）", async () => {
+    const supabase = {
+      auth: { getSession: () => Promise.resolve({ data: { session: { access_token: "t" } } }) },
+    } as unknown as SupabaseClient;
+    const expires = new Date(Date.now() + 3600_000).toISOString();
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        Response.json({ url: "https://r2.example.test/a.webp?x", expires_at: expires }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new LiveSource(supabase, "https://api.example.test");
+    const id = "22222222-2222-4222-8222-222222222222";
+    expect((await source.assetThumbnail(id))?.url).toBe("https://r2.example.test/a.webp?x");
+    expect((await source.assetThumbnail(id))?.url).toBe("https://r2.example.test/a.webp?x");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     source.forgetThumbnails();
     await source.assetThumbnail(id);

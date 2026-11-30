@@ -1,10 +1,10 @@
 import { createDb } from "@aletheia/db/client";
 import { serve } from "@hono/node-server";
-import { DriveFileStore, type FileStore, LocalFileStore } from "@aletheia/storage";
+import { DriveFileStore, type FileStore, LocalFileStore, R2FileStore } from "@aletheia/storage";
 import { createRemoteJWKSet } from "jose";
 import { createApp } from "./app.ts";
 import { RoleCache } from "./auth.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, thumbnailR2Of } from "./config.ts";
 import { startImageHashJob } from "./image-hash-job.ts";
 import { startStagingCleanupJob } from "./staging-cleanup.ts";
 import { ThumbnailCache } from "./thumbnail-cache.ts";
@@ -20,6 +20,10 @@ const files: FileStore =
         rootFolderId: config.DRIVE_ROOT_FOLDER_ID ?? "",
       })
     : new LocalFileStore(config.LOCAL_STORE_DIR);
+// 縮めた画像の置き場を R2 にする（決定記録 0086）。そのときは、ディスクの置き場（0062 の A）は使わない
+const r2 = thumbnailR2Of(config);
+const thumbnailFiles = r2 ? new R2FileStore(r2) : undefined;
+const useDiskCache = !thumbnailFiles && config.THUMBNAIL_CACHE_DIR !== "off";
 const app = createApp(
   db,
   {
@@ -32,9 +36,8 @@ const app = createApp(
   files,
   {
     viewerOrigins: config.VIEWER_ORIGINS,
-    ...(config.THUMBNAIL_CACHE_DIR !== "off"
-      ? { thumbnailCache: new ThumbnailCache(config.THUMBNAIL_CACHE_DIR) }
-      : {}),
+    ...(thumbnailFiles ? { thumbnailFiles } : {}),
+    ...(useDiskCache ? { thumbnailCache: new ThumbnailCache(config.THUMBNAIL_CACHE_DIR) } : {}),
   },
 );
 

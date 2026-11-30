@@ -1,7 +1,9 @@
 import { seed } from "@aletheia/db/testing/fixtures";
+import { type FileStore, type FolderPath, MemoryFileStore } from "@aletheia/storage";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { StagedFile } from "../src/files.ts";
+import { signedThumbnailUrl } from "../src/assets.ts";
 import { shrink, THUMBNAIL_EDGE } from "../src/thumbnails.ts";
 import { type Ctx, discordUser, tokenFor, withApi } from "./helpers.ts";
 
@@ -241,4 +243,126 @@ describe("動画の表紙の画像（決定記録 0057）", () => {
       const meta = await sharp(Buffer.from(await thumb.arrayBuffer())).metadata();
       expect([meta.width, meta.height]).toEqual([THUMBNAIL_EDGE, 270]);
     }));
+});
+
+/** 期限つきの URL を作れる置き場の代わり（R2 の代わり。決定記録 0086）。中身はメモリに持つ */
+class SigningStore implements FileStore {
+  readonly provider = "r2";
+  readonly inner = new MemoryFileStore();
+  readonly removed: string[] = [];
+  put(folder: FolderPath, name: string, bytes: Uint8Array, contentType: string) {
+    return this.inner.put(folder, name, bytes, contentType);
+  }
+  move(key: string, folder: FolderPath, name: string) {
+    return this.inner.move(key, folder, name);
+  }
+  get(key: string) {
+    return this.inner.get(key);
+  }
+  remove(key: string) {
+    this.removed.push(key);
+    return this.inner.remove(key);
+  }
+  trash(key: string) {
+    return this.inner.trash(key);
+  }
+  locate(key: string) {
+    return this.inner.locate(key);
+  }
+  presignGet(key: string, expiresSeconds: number, at: Date = new Date()): string {
+    return `https://r2.example.test/${key}?expires=${expiresSeconds}&at=${at.toISOString()}`;
+  }
+}
+
+describe("縮めた画像を R2 から配る（決定記録 0086）", () => {
+  it("まだ無ければ原本から作って R2 に置き、期限つきの URL を返す。2 回目は作らずに URL だけ返す", async () => {
+    const r2 = new SigningStore();
+    await withApi(
+      async (ctx) => {
+        const assetId = await approvedImage(ctx, await picture(1600, 1200));
+        const first = await ctx.call("GET", `/assets/${assetId}/thumbnail-url`);
+        expect(first.status).toBe(200);
+        const body = (await first.json()) as { url: string; expires_at: string };
+        const { rows } = await ctx.c.query(
+          "select provider, storage_key from public.asset_files where asset_id = $1 and variant = 'thumbnail'",
+          [assetId],
+        );
+        expect(rows).toHaveLength(1);
+        const row = rows[0] as { provider: string; storage_key: string };
+        expect(row.provider).toBe("r2");
+        expect(body.url.startsWith(`https://r2.example.test/${row.storage_key}?`)).toBe(true);
+        expect(Date.parse(body.expires_at)).toBeGreaterThan(Date.now());
+        // 原本の置き場には縮めた画像を置かない
+        expect(ctx.files.files.size).toBe(1);
+        const meta = await sharp(Buffer.from(await r2.get(row.storage_key))).metadata();
+        expect([meta.width, meta.format]).toEqual([THUMBNAIL_EDGE, "webp"]);
+
+        const second = await ctx.call("GET", `/assets/${assetId}/thumbnail-url`);
+        expect(((await second.json()) as { url: string }).url).toBe(body.url);
+        expect(r2.inner.files.size).toBe(1);
+      },
+      { thumbnailFiles: r2 },
+    );
+  });
+
+  it("返す範囲はログインした利用者だけ。無い素材は 404", async () => {
+    await withApi(
+      async (ctx) => {
+        const assetId = await approvedImage(ctx, await picture(800, 600));
+        const viewer = await tokenFor(
+          await discordUser(ctx.c, "88888888-8888-4888-8888-888888888888", "viewer"),
+        );
+        expect(
+          (await ctx.call("GET", `/assets/${assetId}/thumbnail-url`, undefined, viewer)).status,
+        ).toBe(200);
+        expect(
+          (await ctx.call("GET", `/assets/${assetId}/thumbnail-url`, undefined, null)).status,
+        ).toBe(401);
+        expect(
+          (await ctx.call("GET", "/assets/00000000-0000-4000-8000-000000000000/thumbnail-url"))
+            .status,
+        ).toBe(404);
+      },
+      { thumbnailFiles: new SigningStore() },
+    );
+  });
+
+  it("置き場が URL を作れないとき（Drive・手元）は 501 を返し、閲覧サイトは /thumbnail を読む", () =>
+    withApi(async (ctx) => {
+      const assetId = await approvedImage(ctx, await picture(800, 600));
+      expect((await ctx.call("GET", `/assets/${assetId}/thumbnail-url`)).status).toBe(501);
+      expect((await ctx.call("GET", `/assets/${assetId}/thumbnail`)).status).toBe(200);
+    }));
+
+  it("素材を外すと、R2 の縮めた画像も消す", async () => {
+    const r2 = new SigningStore();
+    await withApi(
+      async (ctx) => {
+        const assetId = await approvedImage(ctx, await picture(800, 600));
+        await ctx.call("GET", `/assets/${assetId}/thumbnail-url`);
+        expect(r2.inner.files.size).toBe(1);
+        const worker = await tokenFor(
+          await discordUser(ctx.c, "77777777-7777-4777-8777-777777777777", "worker"),
+        );
+        const removed = await ctx.call("POST", `/assets/${assetId}/remove`, {}, worker);
+        expect(removed.status).toBe(200);
+        expect(r2.removed).toHaveLength(1);
+        expect(r2.inner.files.size).toBe(0);
+      },
+      { thumbnailFiles: r2 },
+    );
+  });
+});
+
+describe("縮めた画像の URL の署名の時刻", () => {
+  it("30 分の刻みの中では同じ時刻で署名し、期限は刻みの始まりから 2 時間", () => {
+    const store = new SigningStore();
+    const a = signedThumbnailUrl(store, "k", Date.parse("2026-12-01T09:31:00Z"));
+    const b = signedThumbnailUrl(store, "k", Date.parse("2026-12-01T09:59:59Z"));
+    expect(a.url).toBe(b.url);
+    expect(a.url).toContain("at=2026-12-01T09:30:00.000Z");
+    expect(a.expiresAt.toISOString()).toBe("2026-12-01T11:30:00.000Z");
+    const c = signedThumbnailUrl(store, "k", Date.parse("2026-12-01T10:00:00Z"));
+    expect(c.url).not.toBe(a.url);
+  });
 });

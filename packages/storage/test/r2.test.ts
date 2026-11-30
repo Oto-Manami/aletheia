@@ -194,5 +194,11 @@ describe("R2", () => {
     expect(new URL(store.presignGet("k", 10 ** 9)).searchParams.get("X-Amz-Expires")).toBe(
       "604800",
     );
+    // 同じ時刻に署名すれば、同じ URL になる
+    const at = new Date("2026-12-01T09:30:00Z");
+    expect(store.presignGet("k", 600, at)).toBe(store.presignGet("k", 600, at));
+    expect(new URL(store.presignGet("k", 600, at)).searchParams.get("X-Amz-Date")).toBe(
+      "20261201T093000Z",
+    );
   });
 });
