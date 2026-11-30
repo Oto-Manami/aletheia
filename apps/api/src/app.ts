@@ -93,6 +93,7 @@ import { registerPeopleRoutes } from "./people.ts";
 import { registerParticipationRoutes } from "./participation.ts";
 import { registerWorkGroupingRoutes } from "./work-grouping.ts";
 import { shrink, THUMBNAIL_CONTENT_TYPE } from "./thumbnails.ts";
+import { draftDisplayTitles } from "./draft-title.ts";
 import { listTriage, SOURCE_KINDS, triageListQuery } from "./triage-list.ts";
 import {
   assertStagedFiles,
@@ -422,6 +423,7 @@ export function createApp(
         "ch.key as channel_key",
         "ch.name as channel_name",
         "ch.kind as channel_kind",
+        "ch.owner_entity_id",
         "i.external_id",
         "i.route",
         "i.route_ref",
@@ -474,7 +476,20 @@ export function createApp(
     const total = kinds
       .filter((k) => q.data.kind === undefined || k.kind === q.data.kind)
       .reduce((sum, k) => sum + k.count, 0);
-    return c.json({ items, total, kinds });
+    // 題名の無い下書き（トークなど）は「書いた人 日時」で呼ぶ（承認した後の投稿の呼び名と同じ）
+    const titles = await draftDisplayTitles(db, items);
+    return c.json({
+      items: items.map((item, i) => {
+        // 情報源の持ち主は呼び名を作るためだけに読む（返さない）
+        const rest: Omit<typeof item, "owner_entity_id"> & { owner_entity_id?: unknown } = {
+          ...item,
+        };
+        delete rest.owner_entity_id;
+        return { ...rest, display_title: titles[i] };
+      }),
+      total,
+      kinds,
+    });
   });
 
   /**
@@ -529,10 +544,24 @@ export function createApp(
       .executeTakeFirst();
     if (!item) throw new HTTPException(404, { message: "見つかりません" });
     const check = draftSchema.safeParse(item.draft);
+    const channel = await db
+      .selectFrom("channels")
+      .select(["name", "owner_entity_id"])
+      .where("id", "=", item.channel_id)
+      .executeTakeFirst();
+    const [displayTitle] = await draftDisplayTitles(db, [
+      {
+        draft: item.draft,
+        channel_name: channel?.name ?? "",
+        owner_entity_id: channel?.owner_entity_id ?? null,
+      },
+    ]);
     // 振り分けで「言及あり」として残したもの・情報源の設定があるものは、承認のときに写っている人を付けた
     // 画像だけを素材にする（決定記録 0037・0040）。承認の画面で知らせるために返す
     return c.json({
       item,
+      // 題名が無ければ「書いた人 日時」（一覧と同じ）
+      display_title: displayTitle ?? null,
       draft_valid: check.success,
       issues: check.error?.issues ?? [],
       chosen_images_only: await usesChosenImagesOnly(db, item),

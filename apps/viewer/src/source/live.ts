@@ -113,6 +113,8 @@ interface IntakeRow {
   reviewed_by_name?: string | null;
   /** 本人が写っている画像だけを残すものか（決定記録 0037・0084） */
   chosen_images_only?: boolean;
+  /** 題名が無ければ「書いた人 日時」（表示用） */
+  display_title?: string | null;
 }
 
 interface IntakeDetailRow {
@@ -263,7 +265,8 @@ function summarize(row: IntakeRow): IntakeSummary {
     publishedAt: row.draft.post?.published_at ?? null,
     publishedDate: row.draft.post?.published_date ?? null,
     state: row.state,
-    title: draftTitle(row.draft),
+    // 題名の無い下書き（トークなど）は、API が作る「書いた人 日時」で呼ぶ
+    title: row.display_title ?? draftTitle(row.draft),
     classification: row.draft.post?.classification ?? null,
     availability: row.draft.post?.availability ?? null,
     assetCount: (row.draft.assets ?? []).length,
@@ -467,13 +470,15 @@ export class LiveSource implements ArchiveSource {
   }
 
   async getIntake(id: string): Promise<IntakeDetail> {
-    const { item, draft_valid, issues, chosen_images_only, undoable } = await this.api<{
-      item: IntakeDetailRow;
-      draft_valid: boolean;
-      issues: IntakeIssue[];
-      chosen_images_only?: boolean;
-      undoable?: boolean;
-    }>("GET", `/intake/${encodeURIComponent(id)}`);
+    const { item, draft_valid, issues, chosen_images_only, undoable, display_title } =
+      await this.api<{
+        item: IntakeDetailRow;
+        draft_valid: boolean;
+        issues: IntakeIssue[];
+        chosen_images_only?: boolean;
+        undoable?: boolean;
+        display_title?: string | null;
+      }>("GET", `/intake/${encodeURIComponent(id)}`);
     const [channel] = rowsOf<ChannelRow>(
       await this.supabase
         .from("channels")
@@ -486,6 +491,7 @@ export class LiveSource implements ArchiveSource {
         channel_key: channel?.key ?? "",
         channel_name: channel?.name ?? "（不明な情報源）",
         ...(channel?.kind ? { channel_kind: channel.kind } : {}),
+        display_title: display_title ?? null,
       }),
       draft: item.draft,
       draftValid: draft_valid,
