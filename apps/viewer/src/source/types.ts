@@ -832,6 +832,8 @@ export interface WorkSummary {
   regular: boolean;
   /** その作品を指す回・号（出来事）の数 */
   events: number;
+  /** 作品全体の出来事（決定記録 0088）。まだ作っていなければ null */
+  wholeId: string | null;
   /** いちばん新しい回・号の日付 */
   latest: string | null;
   /** 紐付いた素材の数（目安） */
@@ -849,6 +851,8 @@ export interface WorkView {
     regular: boolean;
   };
   subject: { id: string; name: string } | null;
+  /** 作品全体の出来事（回・号に依らない素材の置き場。決定記録 0088）。まだ作っていなければ null */
+  whole: { id: string; materials: number } | null;
   events: {
     id: string;
     title: string | null;
@@ -1069,6 +1073,8 @@ export interface ArchiveSource {
   /** 人物の出演 */
   listPersonEvents(id: string): Promise<PersonEvent[]>;
   getWork?(id: string): Promise<WorkView>;
+  /** 作品全体の出来事を返す。無ければ作る（作業者・運営者。決定記録 0088） */
+  ensureWorkWhole?(workId: string): Promise<{ id: string; title: string }>;
   /** 作品のレギュラーの印を付け外しする（作業者・運営者。決定記録 0071） */
   setWorkRegular?(id: string, regular: boolean): Promise<void>;
   /**

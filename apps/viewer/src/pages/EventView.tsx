@@ -11,7 +11,13 @@ import { EventArticleSection } from "../components/EventArticle.tsx";
 import { EventSetlistsSection } from "../components/EventSetlists.tsx";
 import { type GalleryImage, GalleryGrid, ImageViewer } from "../components/MaterialGallery.tsx";
 import { useApp } from "../context.tsx";
-import { EVENT_KIND_LABELS, eventDateLabel, formatPublished, jstTime } from "../format.ts";
+import {
+  EVENT_KIND_LABELS,
+  EVENT_KIND_SHORT,
+  eventDateLabel,
+  formatPublished,
+  jstTime,
+} from "../format.ts";
 import type { EventDetail } from "../source/types.ts";
 import { useLoad } from "../use-load.ts";
 import { listSearch } from "./Events.tsx";
@@ -122,7 +128,9 @@ function EventView({ detail }: { detail: EventDetail }) {
         </h2>
         <p className="event-view-when">{whenOf(detail)}</p>
         <p className="event-view-meta">
-          <span className="tag">{EVENT_KIND_LABELS[detail.kind] ?? detail.kind}</span>
+          <span className="tag">
+            {EVENT_KIND_LABELS[detail.kind] ?? EVENT_KIND_SHORT[detail.kind] ?? detail.kind}
+          </span>
           {detail.part && <span>{detail.part}</span>}
           {detail.workName &&
             (detail.workId ? (

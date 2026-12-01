@@ -161,6 +161,7 @@ export const EVENT_KIND_SHORT: Record<string, string> = {
   announcement: "発表",
   recognition: "受賞",
   other: "その他",
+  work_whole: "作品全体",
 };
 
 /** イベントの細かい種類（属性 event_type） */

@@ -164,6 +164,9 @@ export function eventTextMatch(text: string) {
     : sql<boolean>`(${byName(whole)} or e.episode_number = ${number})`;
 }
 
+/** 作品全体の出来事の種類（設計書 決定記録 0088）。作品の画面から作り、出来事の一覧には出さない */
+export const WORK_WHOLE = "work_whole";
+
 /** レギュラーの印の作品（attributes.regular）を指す回・号（設計書 決定記録 0071） */
 const isRegularEpisode = sql<boolean>`(e.work_id is not null and exists (
   select 1 from public.entities rw
@@ -616,7 +619,8 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       .orderBy(sql`e.starts_on desc nulls last`)
       .orderBy("e.created_at", "desc")
       .limit(limit);
-    if (kind) query = query.where("e.kind", "=", kind);
+    // 作品全体の出来事は、種類で選んだときだけ出す（決定記録 0088）
+    query = kind ? query.where("e.kind", "=", kind) : query.where("e.kind", "<>", WORK_WHOLE);
     if (schedule === "hide") query = query.where(sql<boolean>`not ${isSchedule}`);
     if (regular === "hide") query = query.where(sql<boolean>`not ${isRegularEpisode}`);
     if (to) query = query.where("e.starts_on", "<=", to);
@@ -626,7 +630,8 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
     if (text) query = query.where(eventTextMatch(text));
     let totalQuery = db
       .selectFrom("events as e")
-      .select((eb) => eb.fn.countAll<string>().as("total"));
+      .select((eb) => eb.fn.countAll<string>().as("total"))
+      .where("e.kind", "<>", WORK_WHOLE);
     if (schedule === "hide") totalQuery = totalQuery.where(sql<boolean>`not ${isSchedule}`);
     if (regular === "hide") {
       totalQuery = totalQuery.where(sql<boolean>`not ${isRegularEpisode}`);
@@ -778,6 +783,9 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
 
   app.post("/events", async (c) => {
     const input = await parse(c.req.raw, eventInput);
+    if (input.kind === WORK_WHOLE) {
+      badRequest("作品全体の出来事は、作品を選んで作ります（承認の画面・作品の画面）");
+    }
     const userId = userIdOf(c.get("actor"));
     const id = await inTransaction(db, userId, async (trx) => {
       await validateRefs(trx, input, null);
@@ -801,11 +809,18 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
     await inTransaction(db, userId, async (trx) => {
       const current = await trx
         .selectFrom("events")
-        .select(["id", "attributes"])
+        .select(["id", "kind", "work_id", "attributes"])
         .where("id", "=", id.data)
         .forUpdate()
         .executeTakeFirst();
       if (!current) throw new HTTPException(404, { message: "見つかりません" });
+      // 作品全体の出来事（決定記録 0088）は、種類と作品を変えない。ほかの出来事を作品全体にもしない
+      if ((current.kind === WORK_WHOLE) !== (input.kind === WORK_WHOLE)) {
+        badRequest("作品全体の出来事の種類は変えられません");
+      }
+      if (current.kind === WORK_WHOLE && input.work_id !== current.work_id) {
+        badRequest("作品全体の出来事の作品は変えられません");
+      }
       await validateRefs(trx, input, id.data);
       const attributes =
         current.attributes && typeof current.attributes === "object"

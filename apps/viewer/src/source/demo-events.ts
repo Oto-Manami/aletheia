@@ -24,7 +24,13 @@ import { groupForWorks, titleStem } from "@aletheia/intake/titles";
 import { matchesEventQuery } from "./event-relevance.ts";
 import { groupingGroupOf } from "./work-grouping.ts";
 import { defaultSubjectRole } from "./participation.ts";
-import { type EpisodeRow, episodeKindOf, regularRoleOf, regularStatusOf } from "./regular.ts";
+import {
+  type EpisodeRow,
+  episodeKindOf,
+  regularRoleOf,
+  regularStatusOf,
+  WORK_WHOLE,
+} from "./regular.ts";
 
 const WORKS = {
   radio: "b1000000-0000-4000-8000-000000000001",
@@ -315,7 +321,8 @@ export class DemoEvents {
     const { from, to } = filter;
     const regularIds = new Set(this.entities.filter((e) => e.regular).map((e) => e.id));
     const items = this.events
-      .filter((e) => !filter.kind || e.kind === filter.kind)
+      // 作品全体の出来事は、種類で選んだときだけ出す（決定記録 0088）
+      .filter((e) => (filter.kind ? e.kind === filter.kind : e.kind !== WORK_WHOLE))
       .filter((e) => filter.schedule !== "hide" || !this.isSchedule(e))
       .filter((e) => filter.regular !== "hide" || !e.workId || !regularIds.has(e.workId))
       .filter((e) => !to || (e.startsOn !== null && e.startsOn <= to))
@@ -504,7 +511,7 @@ export class DemoEvents {
       .filter((e) => !filter.subtype || e.subtype === filter.subtype)
       .filter((e) => !q || e.label.includes(q))
       .map((w) => {
-        const events = this.events.filter((e) => e.workId === w.id);
+        const events = this.events.filter((e) => e.workId === w.id && e.kind !== WORK_WHOLE);
         const latest = events
           .map((e) => e.startsOn)
           .filter((d): d is string => d !== null)
@@ -516,6 +523,7 @@ export class DemoEvents {
           subtype: w.subtype,
           regular: w.regular === true,
           events: events.length,
+          wholeId: this.events.find((e) => e.workId === w.id && e.kind === WORK_WHOLE)?.id ?? null,
           latest: latest ?? null,
           materials: 0,
         };
@@ -536,8 +544,12 @@ export class DemoEvents {
         regular: w.regular === true,
       },
       subject: subject ? { id: subject.id, name: subject.label } : null,
+      whole: (() => {
+        const whole = this.events.find((e) => e.workId === id && e.kind === WORK_WHOLE);
+        return whole ? { id: whole.id, materials: 0 } : null;
+      })(),
       events: this.events
-        .filter((e) => e.workId === id)
+        .filter((e) => e.workId === id && e.kind !== WORK_WHOLE)
         .sort(
           (a, b) =>
             (b.startsOn ?? "").localeCompare(a.startsOn ?? "") ||
@@ -557,6 +569,31 @@ export class DemoEvents {
       images: [],
       moreImages: false,
     };
+  }
+
+  /** 作品全体の出来事を返す。無ければ作る（決定記録 0088） */
+  ensureWhole(workId: string): { id: string; title: string } {
+    const w = this.entities.find(
+      (e) => e.id === workId && e.type === "work" && !MUSIC_SUBTYPES.includes(e.subtype ?? ""),
+    );
+    if (!w) throw new SourceError("作品が見つかりません", 404);
+    const found = this.events.find((e) => e.workId === workId && e.kind === WORK_WHOLE);
+    if (found) return { id: found.id, title: found.title };
+    const now = new Date().toISOString();
+    const created = event({
+      id: this.nextId("e2000000"),
+      kind: WORK_WHOLE,
+      title: w.label,
+      workId: w.id,
+      workName: w.label,
+      classification: "public",
+      createdAt: now,
+      updatedAt: now,
+      createdByName: "デモの運営者",
+      updatedByName: "デモの運営者",
+    });
+    this.events = [...this.events, created];
+    return { id: created.id, title: created.title };
   }
 
   /** レギュラーの印（決定記録 0071） */
@@ -656,6 +693,7 @@ export class DemoEvents {
       .sort(byDate)
       .map(row);
     const missing = this.events
+      .filter((e) => e.kind !== WORK_WHOLE)
       .filter((e) => !this.isSchedule(e) && !e.participants.some((p) => p.entityId === subject.id))
       .sort(byDate)
       .map(row);

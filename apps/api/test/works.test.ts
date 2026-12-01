@@ -429,4 +429,131 @@ describe("作品の画面", () => {
       );
       expect((await ctx.call("GET", `/works/${s.program}`, undefined, null)).status).toBe(401);
     }));
+
+  it("作品全体の出来事は 1 つの作品に 1 つで、回・出来事の一覧・出演の確認には出さない（決定記録 0088）", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const first = await ctx.call("POST", `/works/${s.program}/whole`, {});
+      expect(first.status).toBe(201);
+      const whole = (await first.json()) as { id: string; title: string; created: boolean };
+      expect(whole).toMatchObject({ title: "架空の冠番組", created: true });
+      // もう一度押しても、同じものを返す
+      const again = await ctx.call("POST", `/works/${s.program}/whole`, {});
+      expect(again.status).toBe(200);
+      expect(((await again.json()) as { id: string }).id).toBe(whole.id);
+      const { rows } = await ctx.c.query<{ classification: string; work_id: string }>(
+        "select classification, work_id from public.events where id = $1",
+        [whole.id],
+      );
+      expect(rows[0]).toEqual({ classification: "public", work_id: s.program });
+
+      // 回に依らない記事を紐付ける
+      await ctx.c.query(
+        `insert into public.links (from_type, from_id, to_type, to_id, role, origin, classification)
+         values ('post', $1, 'event', $2, 'about', 'human', 'public')`,
+        [s.post, whole.id],
+      );
+      const view = (await (await ctx.call("GET", `/works/${s.program}`)).json()) as WorkView & {
+        whole: { id: string; materials: number } | null;
+      };
+      expect(view.whole).toEqual({ id: whole.id, materials: 1 });
+      expect(view.events.map((e) => e.id)).toEqual([s.ep2, s.ep1]);
+      const list = (await (await ctx.call("GET", "/works?q=冠番組")).json()) as {
+        items: { id: string; events: number }[];
+      };
+      expect(list.items[0]?.events).toBe(2);
+
+      // 出来事の一覧には、種類で選んだときだけ出す
+      const ids = async (query: string) =>
+        (
+          (await (await ctx.call("GET", `/events?${query}`)).json()) as { items: { id: string }[] }
+        ).items.map((e) => e.id);
+      expect(await ids("")).not.toContain(whole.id);
+      expect(await ids("q=冠番組")).not.toContain(whole.id);
+      expect(await ids("kind=work_whole")).toEqual([whole.id]);
+      // 本人の出演の確認・データ品質の検査に出さない
+      const check = (await (await ctx.call("GET", "/participation")).json()) as {
+        missing: { id: string }[];
+      };
+      expect(check.missing.map((e) => e.id)).not.toContain(whole.id);
+      const findings = await ctx.c.query(
+        "select 1 from app.quality_findings where check_key = 'subject_participation_missing' and target_id = $1",
+        [whole.id],
+      );
+      expect(findings.rows).toHaveLength(0);
+      // データベースでも、1 つの作品に 2 つは作れない・作品の無いものは作れない
+      await expect(
+        ctx.c.query(
+          "insert into public.events (kind, title, work_id, classification) values ('work_whole', 'x', $1, 'public')",
+          [s.program],
+        ),
+      ).rejects.toThrow();
+      await expect(
+        ctx.c.query(
+          "insert into public.events (kind, title, classification) values ('work_whole', 'x', 'public')",
+        ),
+      ).rejects.toThrow();
+    }));
+
+  it("作品全体の出来事は、出来事の画面からは作れず、種類も作品も変えられない", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const base = { title: "架空の冠番組", classification: "public", participants: [] };
+      expect(
+        (await ctx.call("POST", "/events", { ...base, kind: "work_whole", work_id: s.program }))
+          .status,
+      ).toBe(400);
+      const whole = (
+        (await (await ctx.call("POST", `/works/${s.program}/whole`, {})).json()) as { id: string }
+      ).id;
+      expect(
+        (
+          await ctx.call("POST", `/events/${whole}`, {
+            ...base,
+            kind: "episode",
+            work_id: s.program,
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (await ctx.call("POST", `/events/${whole}`, { ...base, kind: "work_whole", work_id: null }))
+          .status,
+      ).toBe(400);
+      expect(
+        (
+          await ctx.call("POST", `/events/${s.ep1}`, {
+            ...base,
+            kind: "work_whole",
+            work_id: s.program,
+          })
+        ).status,
+      ).toBe(400);
+      // 題名・出典などは直せる
+      expect(
+        (
+          await ctx.call("POST", `/events/${whole}`, {
+            ...base,
+            title: "架空の冠番組（全体）",
+            kind: "work_whole",
+            work_id: s.program,
+          })
+        ).status,
+      ).toBe(200);
+    }));
+
+  it("作品全体の出来事は作業者・運営者だけが作れ、作品以外・楽曲には作れない", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const viewer = await tokenFor(
+        await discordUser(ctx.c, "59595959-5959-4595-8595-595959595959", "viewer"),
+      );
+      expect((await ctx.call("POST", `/works/${s.program}/whole`, {}, viewer)).status).toBe(403);
+      expect((await ctx.call("POST", `/works/${s.subject}/whole`, {})).status).toBe(404);
+      const song = await id(
+        ctx,
+        `insert into public.entities (type, subtype, canonical_name, classification)
+         values ('work', 'song', '架空の曲', 'public') returning id`,
+      );
+      expect((await ctx.call("POST", `/works/${song}/whole`, {})).status).toBe(404);
+    }));
 });

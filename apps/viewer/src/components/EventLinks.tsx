@@ -6,6 +6,8 @@
 // ニュースの振り分けと承認の画面で使う（決定記録 0033・0051）。
 // レギュラーの作品を選べば、その作品の回・号として作る（決定記録 0071）。
 // その場で作るときは、本人の出演と、番組の回・掲載なら作品も付ける。出演の初めの値は規則で決める（決定記録 0080）。
+// 回・号に依らない素材（出演決定・番組の終了などの記事）は、作品の名前で探して「作品全体」の出来事に
+// 紐付ける。作品全体の出来事が無ければ、選んだときに作る（決定記録 0088）。
 
 import type { DraftInput } from "@aletheia/intake/draft";
 import { titleStem } from "@aletheia/intake/titles";
@@ -53,6 +55,10 @@ const MUSIC_SUBTYPES = new Set(["song", "single", "album", "music_video"]);
 const SUGGEST = 3;
 /** プルダウンに出す数 */
 const LIST = 30;
+/** プルダウンに出す、作品全体の候補の数 */
+const WHOLE_LIST = 5;
+/** 「作品全体に紐付ける」として先に出す数（投稿の文に作品の名前があるもの） */
+const WHOLE_SUGGEST = 2;
 
 const jstDate = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(d);
 
@@ -174,6 +180,15 @@ export function EventLinks({
   const [active, setActive] = useState(0);
   const [creating, setCreating] = useState<string | null>(null);
   const [created, setCreated] = useState<{ id: string; title: string } | null>(null);
+  // 作品全体（決定記録 0088）。作れる人（作業者・運営者）だけに出す
+  const canWhole = allowCreate && !!source.ensureWorkWhole && !!source.listWorks;
+  const [workList] = useLoad(
+    async () => (canWhole && source.listWorks ? await source.listWorks({}) : ([] as WorkSummary[])),
+    [source, canWhole],
+  );
+  const [wholeError, setWholeError] = useState<string | null>(null);
+  // この画面で作った・選んだ作品全体の出来事（作品の一覧を読み直す前に、候補から外すため）
+  const [wholeOf, setWholeOf] = useState<Record<string, string>>({});
 
   const add = (e: { id: string; title: string }) => {
     onLabel({ id: e.id, type: "event", label: e.title });
@@ -201,10 +216,42 @@ export function EventLinks({
       .slice(0, LIST)
       .map((r) => r.event);
   })();
+  // 作品全体の候補: 打った言葉を名前に含む作品と、投稿の文に名前がある作品（紐付け済みのものは除く）
+  const works = workList.status === "ready" ? workList.data : [];
+  const unlinked = (w: WorkSummary) => {
+    const whole = w.wholeId ?? wholeOf[w.id];
+    return !whole || !linked.includes(whole);
+  };
+  const wholeOptions = q
+    ? works.filter((w) => unlinked(w) && normalizeForMatch(w.name).includes(q)).slice(0, WHOLE_LIST)
+    : [];
+  const textKey = normalizeForMatch(text);
+  const wholeSuggestions = works
+    .filter((w) => {
+      const key = normalizeForMatch(w.name);
+      return unlinked(w) && key.length >= 2 && textKey.includes(key);
+    })
+    .slice(0, WHOLE_SUGGEST);
+  const addWhole = async (w: WorkSummary) => {
+    if (!source.ensureWorkWhole) return;
+    setWholeError(null);
+    setOpen(false);
+    try {
+      const e = await source.ensureWorkWhole(w.id);
+      setWholeOf((prev) => ({ ...prev, [w.id]: e.id }));
+      add({ id: e.id, title: `${e.title}（作品全体）` });
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setWholeError(err instanceof Error ? err.message : String(err));
+    }
+  };
   const canCreate = allowCreate && query.trim() !== "";
-  const count = options.length + (canCreate ? 1 : 0);
+  const wholeAt = options.length;
+  const createAt = wholeAt + wholeOptions.length;
+  const count = createAt + (canCreate ? 1 : 0);
   const pick = (index: number) => {
-    if (index < options.length) add(options[index]!);
+    if (index < wholeAt) add(options[index]!);
+    else if (index < createAt) void addWhole(wholeOptions[index - wholeAt]!);
     else if (canCreate) {
       setCreating(query.trim());
       setOpen(false);
@@ -275,6 +322,11 @@ export function EventLinks({
         </p>
       )}
 
+      {wholeError && (
+        <p className="error" role="alert">
+          作品全体に紐付けられませんでした: {wholeError}
+        </p>
+      )}
       {!readOnly && creating === null && (
         <>
           {suggestions.length > 0 && (
@@ -282,6 +334,23 @@ export function EventLinks({
               <span className="field-hint">関連が高そうな出来事</span>
               {suggestions.map(({ event }) => (
                 <EventChip key={event.id} event={event} onAdd={() => add(event)} />
+              ))}
+            </div>
+          )}
+          {wholeSuggestions.length > 0 && (
+            <div className="event-candidates" role="group" aria-label="作品全体に紐付ける">
+              <span className="field-hint">回・号に依らない話なら、作品全体に紐付ける</span>
+              {wholeSuggestions.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  className="event-candidate"
+                  onClick={() => void addWhole(w)}
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  <span className="event-candidate-title">{w.name}</span>
+                  <span className="quiet">作品全体</span>
+                </button>
               ))}
             </div>
           )}
@@ -299,7 +368,11 @@ export function EventLinks({
               aria-activedescendant={
                 open && count > 0 ? optionId(Math.min(active, count - 1)) : undefined
               }
-              placeholder="押すと候補が開きます。題名・作品名・回の番号（#368）で探せます"
+              placeholder={
+                canWhole
+                  ? "押すと候補が開きます。題名・作品名・回の番号（#368）で探せます。作品全体にも紐付けられます"
+                  : "押すと候補が開きます。題名・作品名・回の番号（#368）で探せます"
+              }
               value={query}
               autoComplete="off"
               onFocus={() => setOpen(true)}
@@ -345,14 +418,28 @@ export function EventLinks({
                     <span className="quiet">{eventMeta(e)}</span>
                   </li>
                 ))}
+                {wholeOptions.map((w, i) => (
+                  <li
+                    key={`whole-${w.id}`}
+                    id={optionId(wholeAt + i)}
+                    role="option"
+                    aria-selected={wholeAt + i === active}
+                    className={`picker-option ${wholeAt + i === active ? "is-active" : ""}`}
+                    onMouseEnter={() => setActive(wholeAt + i)}
+                    onClick={() => pick(wholeAt + i)}
+                  >
+                    <span>{w.name}（作品全体）</span>
+                    <span className="quiet">回・号に依らない話</span>
+                  </li>
+                ))}
                 {canCreate && (
                   <li
-                    id={optionId(options.length)}
+                    id={optionId(createAt)}
                     role="option"
-                    aria-selected={active === options.length}
-                    className={`picker-option is-create ${active === options.length ? "is-active" : ""}`}
-                    onMouseEnter={() => setActive(options.length)}
-                    onClick={() => pick(options.length)}
+                    aria-selected={active === createAt}
+                    className={`picker-option is-create ${active === createAt ? "is-active" : ""}`}
+                    onMouseEnter={() => setActive(createAt)}
+                    onClick={() => pick(createAt)}
                   >
                     <Plus size={12} aria-hidden="true" />「{query.trim()}」で新しく作る
                   </li>

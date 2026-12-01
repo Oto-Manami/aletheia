@@ -19,6 +19,7 @@ const LIST: WorkSummary[] = [
     subtype: "tv_program",
     regular: false,
     events: 2,
+    wholeId: null,
     latest: "2026-10-12",
     materials: 3,
   },
@@ -27,6 +28,7 @@ const LIST: WorkSummary[] = [
 const VIEW: WorkView = {
   work: { id: WORK_ID, name: "架空の冠番組", subtype: "tv_program", reading: null, regular: false },
   subject: { id: "m1", name: "試験 花子" },
+  whole: null,
   events: [
     {
       id: "ep2",
@@ -187,6 +189,28 @@ describe("作品の画面", () => {
     await userEvent.click(screen.getByLabelText("試験 花子 が写っているものだけ"));
     expect(screen.getByRole("heading", { name: "素材 2 枚" })).toBeTruthy();
     expect(screen.getByText(/作品に直接/)).toBeTruthy();
+  });
+});
+
+describe("作品全体（決定記録 0088）", () => {
+  it("作業者はまだ無い作品全体の出来事を作れ、あれば出来事の画面を開く", async () => {
+    const { source, getWork } = open(`/works/${WORK_ID}`);
+    const ensure = vi
+      .spyOn(source, "ensureWorkWhole")
+      .mockResolvedValue({ id: "whole-1", title: "架空の冠番組" });
+    await userEvent.click(await screen.findByRole("button", { name: "作品全体の出来事を作る" }));
+    expect(ensure).toHaveBeenCalledWith(WORK_ID);
+    await vi.waitFor(() => expect(getWork).toHaveBeenCalledTimes(2));
+    cleanup();
+    open(`/works/${WORK_ID}`, false, { ...VIEW, whole: { id: "whole-1", materials: 3 } });
+    const link = await screen.findByRole("link", { name: "作品全体の出来事を開く" });
+    expect(link.getAttribute("href")).toBe("/events/whole-1");
+    expect(screen.getByText("素材 3 件")).toBeTruthy();
+    cleanup();
+    // 閲覧者には作る欄を出さない
+    open(`/works/${WORK_ID}`, false);
+    await screen.findByRole("heading", { name: "作品全体" });
+    expect(screen.queryByRole("button", { name: "作品全体の出来事を作る" })).toBeNull();
   });
 });
 

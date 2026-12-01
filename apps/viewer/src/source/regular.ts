@@ -9,6 +9,9 @@ import type { EventInput, ParticipantStatus, RefLabel } from "./types.ts";
 const PUBLICATION_SUBTYPES = new Set(["magazine", "series", "book", "photobook"]);
 
 /** 作品の種類から、回・号の出来事の種類を決める */
+/** 作品全体の出来事の種類（回・号に依らない素材の置き場。決定記録 0088） */
+export const WORK_WHOLE = "work_whole";
+
 export function episodeKindOf(subtype: string | null): "episode" | "publication" {
   return PUBLICATION_SUBTYPES.has(subtype ?? "") ? "publication" : "episode";
 }

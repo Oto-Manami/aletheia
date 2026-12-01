@@ -111,6 +111,7 @@ export function registerParticipationRoutes(app: Hono<AuthEnv>, db: Database): v
         left join public.events pe on pe.id = e.parent_id
         left join public.entities w on w.id = e.work_id
         where ${notSchedule}
+          and e.kind <> 'work_whole'
           and not exists (select 1 from public.event_participants p
                           where p.event_id = e.id and p.entity_id = ${subject.id})
         order by e.starts_on desc nulls last, e.id
