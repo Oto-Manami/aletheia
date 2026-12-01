@@ -27,6 +27,14 @@ const schema = z.object({
    * 一覧用の縮めた画像を、この機械のディスクにも置く場所（使い捨て。決定記録 0062）。off で使わない
    */
   THUMBNAIL_CACHE_DIR: z.string().default(join(homedir(), ".cache", "aletheia", "thumbnails")),
+  /**
+   * 縮めた画像の置き場にする Cloudflare R2（決定記録 0086）。4 つそろえると使う。鍵は縮めた画像の
+   * バケットだけに絞ったもの。使うときは、閲覧サイトは期限つきの URL で R2 から直接読む
+   */
+  THUMBNAIL_R2_ACCOUNT_ID: z.string().optional(),
+  THUMBNAIL_R2_ACCESS_KEY_ID: z.string().optional(),
+  THUMBNAIL_R2_SECRET_ACCESS_KEY: z.string().optional(),
+  THUMBNAIL_R2_BUCKET: z.string().optional(),
   /** ログインした人の役割を覚えておく秒数（0 で覚えない。決定記録 0062） */
   ROLE_CACHE_SECONDS: z.coerce.number().int().min(0).max(600).default(60),
   /** 画像の見た目のハッシュを裏で計算するか（on / off。決定記録 0069） */
@@ -55,6 +63,13 @@ const driveKeys = [
   "DRIVE_ROOT_FOLDER_ID",
 ] as const;
 
+const thumbnailR2Keys = [
+  "THUMBNAIL_R2_ACCOUNT_ID",
+  "THUMBNAIL_R2_ACCESS_KEY_ID",
+  "THUMBNAIL_R2_SECRET_ACCESS_KEY",
+  "THUMBNAIL_R2_BUCKET",
+] as const;
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const result = schema.safeParse(env);
   if (!result.success) {
@@ -67,5 +82,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       throw new Error(`FILE_STORE=drive には次の設定が必要です: ${missing.join(", ")}`);
     }
   }
+  const r2Set = thumbnailR2Keys.filter((k) => result.data[k]);
+  if (r2Set.length > 0 && r2Set.length < thumbnailR2Keys.length) {
+    const missing = thumbnailR2Keys.filter((k) => !result.data[k]);
+    throw new Error(`縮めた画像の R2 には次の設定も必要です: ${missing.join(", ")}`);
+  }
   return result.data;
+}
+
+/** 縮めた画像の R2 の設定（そろっていなければ null） */
+export function thumbnailR2Of(config: Config) {
+  const accountId = config.THUMBNAIL_R2_ACCOUNT_ID;
+  const accessKeyId = config.THUMBNAIL_R2_ACCESS_KEY_ID;
+  const secretAccessKey = config.THUMBNAIL_R2_SECRET_ACCESS_KEY;
+  const bucket = config.THUMBNAIL_R2_BUCKET;
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
+  return { accountId, accessKeyId, secretAccessKey, bucket };
 }

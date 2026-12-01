@@ -24,6 +24,7 @@
 // | POST     | /resolve/sender           | 発信者・出どころの表記から情報源を探す（決定記録 0067・0073） |
 // | POST     | /assets/:id/remove        | 要らない素材を外す（assets.ts）     |
 // | GET      | /assets/:id/thumbnail     | 素材の縮めた画像（一覧用。保存した原本から作る） |
+// | GET      | /assets/:id/thumbnail-url | 縮めた画像の期限つきの URL（置き場が R2 のとき。決定記録 0086） |
 // | GET/POST | /posts/:id/edit           | 取り込んだ投稿を直す（運営者。post-edit.ts。決定記録 0076） |
 // | POST     | /files/staging            | ファイルを承認待ちの場所に保存する |
 // | GET      | /intake/:id/files/:sha256 | 下書きに付いた仮置きのファイルの中身（作業者・運営者）。?size=thumb で縮めた画像 |
@@ -80,7 +81,7 @@ import {
   writesNeedWorker,
 } from "./auth.ts";
 import { registerArticleRoutes } from "./articles.ts";
-import { registerAssetRoutes } from "./assets.ts";
+import { registerAssetRoutes, removeSeparateThumbnails } from "./assets.ts";
 import { serial } from "./serial.ts";
 import { matchSender, matchUrl } from "./urls.ts";
 import { registerEventRoutes } from "./events.ts";
@@ -1010,6 +1011,7 @@ export function createApp(
     const report = await inOrder(async () => {
       const result = await undoApproval(db, id);
       for (const f of result.files) await options.thumbnailCache?.remove(f.asset_id);
+      await removeSeparateThumbnails(files, options.thumbnailFiles, result.files);
       const filesReport = files ? await restageUndoneFiles(db, files, id, result.files) : null;
       for (const f of filesReport?.failed ?? []) {
         console.error(`取り消した承認のファイルを戻せませんでした: ${f.storage_key}: ${f.error}`);

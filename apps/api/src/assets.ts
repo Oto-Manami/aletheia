@@ -20,6 +20,54 @@ import { inTransaction } from "./events.ts";
 import type { ThumbnailCache } from "./thumbnail-cache.ts";
 import { originalOf, THUMBNAIL_CONTENT_TYPE, thumbnailOf } from "./thumbnails.ts";
 
+/** 期限つきの URL を作れる置き場（R2） */
+interface UrlSigner {
+  presignGet(key: string, expiresSeconds: number, at?: Date): string;
+}
+
+function canSignUrls(store: FileStore): store is FileStore & UrlSigner {
+  return typeof (store as Partial<UrlSigner>).presignGet === "function";
+}
+
+/** 縮めた画像の URL に署名する時刻の刻み。刻みの中では同じ URL になり、ブラウザが覚えたものを使える */
+const URL_STEP_MS = 30 * 60 * 1000;
+/** URL の期限。刻みの終わりから、さらに 1 時間半は使える */
+const URL_SECONDS = 2 * 3600;
+
+export function signedThumbnailUrl(
+  store: FileStore & UrlSigner,
+  key: string,
+  now: number = Date.now(),
+): { url: string; expiresAt: Date } {
+  const at = new Date(Math.floor(now / URL_STEP_MS) * URL_STEP_MS);
+  return {
+    url: store.presignGet(key, URL_SECONDS, at),
+    expiresAt: new Date(at.getTime() + URL_SECONDS * 1000),
+  };
+}
+
+/**
+ * 縮めた画像の置き場が原本と別（R2）のとき、記録を消した素材の縮めた画像を置き場から消す。
+ * 縮めた画像は原本から作り直せるので、却下の場所へは移さない。失敗しても記録に残すだけ
+ */
+export async function removeSeparateThumbnails(
+  files: FileStore | undefined,
+  thumbnailFiles: FileStore | undefined,
+  stored: readonly { provider: string; storage_key: string; variant: string }[],
+): Promise<void> {
+  if (!thumbnailFiles || thumbnailFiles.provider === files?.provider) return;
+  for (const f of stored) {
+    if (f.variant !== "thumbnail" || f.provider !== thumbnailFiles.provider) continue;
+    try {
+      await thumbnailFiles.remove(f.storage_key);
+    } catch (e) {
+      console.error(
+        `縮めた画像を消せませんでした: ${f.storage_key}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+}
+
 /** 外せない素材の種類（投稿の中身そのもの） */
 const KEPT_MEDIA = new Set(["text", "webpage"]);
 
@@ -59,6 +107,44 @@ export function registerAssetRoutes(
         "x-content-type-options": "nosniff",
       },
     });
+  });
+
+  /**
+   * 縮めた画像の期限つきの URL（決定記録 0086）。縮めた画像の置き場が R2 のときだけ使え、閲覧サイトは
+   * 画像を R2 から直接読む。まだ置いていなければ、原本から作って置いてから返す。返す範囲は縮めた画像と同じ。
+   * 置き場が期限つきの URL を作れないとき（Drive・手元のフォルダ）は 501（閲覧サイトは /thumbnail を読む）
+   */
+  app.get("/assets/:id/thumbnail-url", async (c) => {
+    if (!files || !thumbnailFiles) {
+      throw new HTTPException(503, { message: "ファイルの保存先が設定されていません" });
+    }
+    if (!canSignUrls(thumbnailFiles)) {
+      throw new HTTPException(501, { message: "縮めた画像の URL は使えません" });
+    }
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) throw new HTTPException(404, { message: "見つかりません" });
+    const stored = () =>
+      db
+        .selectFrom("asset_files")
+        .select("storage_key")
+        .where("asset_id", "=", id.data)
+        .where("variant", "=", "thumbnail")
+        .where("provider", "=", thumbnailFiles.provider)
+        .executeTakeFirst();
+    let file = await stored();
+    if (!file) {
+      // 作って置く（置けなかったときは記録が無いままなので、見つからない扱いにする）
+      if (!(await thumbnailOf(db, files, thumbnailFiles, id.data))) {
+        throw new HTTPException(404, { message: "見つかりません" });
+      }
+      file = await stored();
+      if (!file) throw new HTTPException(503, { message: "縮めた画像を置けませんでした" });
+    }
+    const { url, expiresAt } = signedThumbnailUrl(thumbnailFiles, file.storage_key);
+    return c.json(
+      { url, expires_at: expiresAt.toISOString() },
+      { headers: { "cache-control": "private, max-age=600" } },
+    );
   });
 
   /**
@@ -207,6 +293,7 @@ export function registerAssetRoutes(
     for (const f of report.failed) {
       console.error(`外した素材のファイルを移せませんでした: ${f.storage_key}: ${f.error}`);
     }
+    await removeSeparateThumbnails(files, thumbnailFiles, result.stored);
     return c.json({ ok: true, post_id: result.postId, removed: result.removed, files: report });
   });
 }
