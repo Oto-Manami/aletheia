@@ -39,6 +39,7 @@
 // | GET/POST | /participation             | 本人の出演の確認と、押すだけで状態を付ける（participation.ts。決定記録 0080） |
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
+// | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
 
 import type { Database } from "@aletheia/db/client";
 import {
@@ -107,6 +108,7 @@ import {
   stageFile,
 } from "./files.ts";
 import { addImageHashes } from "./image-hash.ts";
+import { registerFaceRoutes } from "./faces.ts";
 import { registerSimilarRoutes } from "./similar.ts";
 
 const uuid = z.uuid();
@@ -324,6 +326,7 @@ export function createApp(
   // （決定記録 0032）
   app.use("*", requireMember(db, auth), writesNeedWorker);
   registerSimilarRoutes(app, db);
+  registerFaceRoutes(app, db);
   registerEventRoutes(app, db);
   registerArticleRoutes(app, db);
   registerSetlistRoutes(app, db);

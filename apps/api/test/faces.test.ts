@@ -1,0 +1,322 @@
+// 顔認識の候補（設計書 決定記録 0085・0087）。人物・画像は架空のもの（中身の SHA-256 だけを使う）
+import { seed } from "@aletheia/db/testing/fixtures";
+import { insert } from "@aletheia/db/testing/sql";
+import { describe, expect, it } from "vitest";
+import { type Ctx, discordUser, tokenFor, withApi } from "./helpers.ts";
+
+const MODEL = "test:model";
+const SHA_A = "a".repeat(64);
+const SHA_B = "b".repeat(64);
+
+type Seed = Awaited<ReturnType<typeof seed>>;
+
+/** 架空の画像の素材（中身の SHA-256 だけを持つ）を、無料の投稿に 1 つ足す */
+async function imageAsset(ctx: Ctx, d: Seed, sha: string, position: number): Promise<string> {
+  return insert(ctx.c, "public.assets", {
+    post_id: d.freePost.post,
+    position: 100 + position,
+    media_type: "image",
+    sha256: sha,
+    width: 800,
+    height: 600,
+    classification: "public",
+  });
+}
+
+function face(
+  labels: [string, number][],
+  bbox: [number, number, number, number] = [10, 20, 110, 140],
+) {
+  return {
+    bbox,
+    det_score: 0.9,
+    candidates: labels.map(([label, score]) => ({ label, score })),
+  };
+}
+
+async function json<T>(res: Response, status = 200): Promise<T> {
+  expect(res.status, await res.clone().text()).toBe(status);
+  return (await res.json()) as T;
+}
+
+interface ReviewItem {
+  id: string;
+  sha256: string;
+  candidates: { entity_id: string | null; label: string; score: number }[];
+  assets: { id: string }[];
+  tagged: string[];
+}
+
+async function appearsLinks(ctx: Ctx, assetId: string) {
+  const { rows } = await ctx.c.query<{
+    to_id: string;
+    origin: string;
+    confidence: string;
+    review_state: string;
+  }>(
+    `select to_id, origin, confidence::text, review_state from public.links
+     where from_type = 'asset' and from_id = $1 and role = 'appears' order by to_id`,
+    [assetId],
+  );
+  return rows;
+}
+
+describe("顔認識の候補", () => {
+  it("調べていない画像を返し、書き込むと名前を人物に引き当て、調べた画像は返さない", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      await imageAsset(ctx, d, SHA_B, 2);
+
+      const queue = await json<{ items: { sha256: string }[] }>(
+        await ctx.call("GET", `/faces/queue?model=${MODEL}`),
+      );
+      expect(queue.items.map((i) => i.sha256).sort()).toEqual([SHA_A, SHA_B]);
+
+      const written = await json<{ faces: number; unknown_labels: string[] }>(
+        await ctx.call("POST", "/faces/detections", {
+          model: MODEL,
+          images: [
+            {
+              sha256: SHA_A,
+              width: 800,
+              height: 600,
+              // 空白の有無は問わない。参照にだけいる人（人物の無い名前）は知らせる
+              faces: [
+                face([
+                  ["試験花子", 0.61],
+                  ["卒業 架空", 0.3],
+                ]),
+              ],
+            },
+            { sha256: SHA_B, faces: [] },
+          ],
+        }),
+      );
+      expect(written).toEqual({ ok: true, faces: 1, unknown_labels: ["卒業 架空"] });
+
+      const after = await json<{ items: unknown[] }>(
+        await ctx.call("GET", `/faces/queue?model=${MODEL}`),
+      );
+      expect(after.items).toEqual([]);
+      // 別のモデルなら、また調べる
+      const other = await json<{ items: unknown[] }>(
+        await ctx.call("GET", "/faces/queue?model=other"),
+      );
+      expect(other.items).toHaveLength(2);
+
+      const review = await json<{ total_pending: number; items: ReviewItem[] }>(
+        await ctx.call("GET", "/faces/review"),
+      );
+      expect(review.total_pending).toBe(1);
+      expect(review.items[0]!.candidates[0]).toEqual({
+        entity_id: d.person,
+        label: "試験花子",
+        score: 0.61,
+      });
+      expect(review.items[0]!.candidates[1]!.entity_id).toBeNull();
+    });
+  });
+
+  it("untagged=1 なら、写っている人が付いた画像を返さない", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const tagged = await imageAsset(ctx, d, SHA_A, 1);
+      await imageAsset(ctx, d, SHA_B, 2);
+      await insert(ctx.c, "public.links", {
+        from_type: "asset",
+        from_id: tagged,
+        to_type: "entity",
+        to_id: d.person,
+        role: "appears",
+        classification: "public",
+      });
+      const queue = await json<{ items: { sha256: string }[] }>(
+        await ctx.call("GET", `/faces/queue?model=${MODEL}&untagged=1`),
+      );
+      expect(queue.items.map((i) => i.sha256)).toEqual([SHA_B]);
+    });
+  });
+
+  it("採用は AI の提案として、候補にいない人を選べば人が付けたものとして、却下は却下した提案として残る", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const asset = await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [
+              face([
+                ["試験 花子", 0.62],
+                ["試験 次郎", 0.41],
+              ]),
+              face([["試験 次郎", 0.55]], [200, 20, 300, 140]),
+              face([["試験 花子", 0.33]], [400, 20, 500, 140]),
+            ],
+          },
+        ],
+      });
+      const { items } = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const byTop = (label: string, score: number) =>
+        items.find((i) => i.candidates[0]!.label === label && i.candidates[0]!.score === score)!;
+
+      const worker = await discordUser(ctx.c, "11111111-1111-4111-8111-111111111111", "worker");
+      const token = await tokenFor(worker);
+      const decided = await json<{ decided: number; skipped: string[] }>(
+        await ctx.call(
+          "POST",
+          "/faces/decide",
+          {
+            items: [
+              { id: byTop("試験 花子", 0.62).id, decision: "accept" },
+              // 候補（試験 次郎）ではなく、候補にいない人を選ぶ
+              { id: byTop("試験 次郎", 0.55).id, decision: "accept", entity_id: d.unclassified },
+              { id: byTop("試験 花子", 0.33).id, decision: "reject" },
+            ],
+          },
+          token,
+        ),
+      );
+      expect(decided).toEqual({ ok: true, decided: 3, skipped: [] });
+
+      const links = await appearsLinks(ctx, asset);
+      expect(links).toEqual(
+        expect.arrayContaining([
+          // 1 つ目の顔で採用した（後から 3 つ目の顔で却下しても、採用は残る）
+          { to_id: d.person, origin: "ai", confidence: "0.620", review_state: "accepted" },
+          { to_id: d.unclassified, origin: "human", confidence: "1.000", review_state: "accepted" },
+        ]),
+      );
+      expect(links).toHaveLength(2);
+
+      // 決めた顔は、もう一度決められず、書き込み直しても変わらない
+      const again = await json<{ decided: number; skipped: string[] }>(
+        await ctx.call(
+          "POST",
+          "/faces/decide",
+          { items: [{ id: byTop("試験 花子", 0.62).id, decision: "reject" }] },
+          token,
+        ),
+      );
+      expect(again.decided).toBe(0);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [{ sha256: SHA_A, faces: [face([["試験 次郎", 0.9]])] }],
+      });
+      const { rows } = await ctx.c.query<{ state: string; top: string }>(
+        `select state, candidates -> 0 ->> 'label' as top from public.face_detections
+         where image_sha256 = $1 and face_index = 0`,
+        [SHA_A],
+      );
+      expect(rows[0]).toEqual({ state: "accepted", top: "試験 花子" });
+
+      const stats = await json<{
+        people: { name: string; accepted: number; rejected: number; replaced: number }[];
+        confusions: { top: { name: string }; chosen: { name: string }; count: number }[];
+      }>(await ctx.call("GET", "/faces/stats", undefined, token));
+      expect(stats.people).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "試験 花子", accepted: 1, rejected: 1, replaced: 0 }),
+          expect.objectContaining({ name: "試験 次郎", accepted: 0, rejected: 0, replaced: 1 }),
+        ]),
+      );
+      expect(stats.confusions.map((x) => [x.top.name, x.chosen.name, x.count])).toEqual([
+        ["試験 次郎", "未設定 四郎", 1],
+      ]);
+    });
+  });
+
+  it("却下した提案は、別の顔で採用すれば採用に直る", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const asset = await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [face([["試験 次郎", 0.4]]), face([["試験 次郎", 0.7]], [200, 20, 300, 140])],
+          },
+        ],
+      });
+      const { items } = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const low = items.find((i) => i.candidates[0]!.score === 0.4)!;
+      const high = items.find((i) => i.candidates[0]!.score === 0.7)!;
+      await json(
+        await ctx.call("POST", "/faces/decide", { items: [{ id: low.id, decision: "reject" }] }),
+      );
+      expect(await appearsLinks(ctx, asset)).toEqual([
+        { to_id: d.otherMember, origin: "ai", confidence: "0.400", review_state: "rejected" },
+      ]);
+      await json(
+        await ctx.call("POST", "/faces/decide", { items: [{ id: high.id, decision: "accept" }] }),
+      );
+      expect((await appearsLinks(ctx, asset))[0]!.review_state).toBe("accepted");
+    });
+  });
+
+  it("人ごとに絞り込める", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [face([["試験 花子", 0.6]]), face([["試験 次郎", 0.6]], [200, 20, 300, 140])],
+          },
+        ],
+      });
+      const only = await json<{ items: ReviewItem[] }>(
+        await ctx.call("GET", `/faces/review?entity_id=${d.otherMember}`),
+      );
+      expect(only.items.map((i) => i.candidates[0]!.label)).toEqual(["試験 次郎"]);
+    });
+  });
+
+  it("閲覧者は見られず、作業者はワーカーの書き込みができない", async () => {
+    await withApi(async (ctx) => {
+      await seed(ctx.c);
+      const viewer = await tokenFor(
+        await discordUser(ctx.c, "22222222-2222-4222-8222-222222222222", "viewer"),
+      );
+      const worker = await tokenFor(
+        await discordUser(ctx.c, "33333333-3333-4333-8333-333333333333", "worker"),
+      );
+      expect((await ctx.call("GET", "/faces/review", undefined, viewer)).status).toBe(403);
+      expect((await ctx.call("GET", "/faces/stats", undefined, viewer)).status).toBe(403);
+      expect(
+        (
+          await ctx.call(
+            "POST",
+            "/faces/detections",
+            { model: MODEL, images: [{ sha256: SHA_A, faces: [] }] },
+            worker,
+          )
+        ).status,
+      ).toBe(403);
+      expect((await ctx.call("GET", `/faces/queue?model=${MODEL}`, undefined, worker)).status).toBe(
+        403,
+      );
+      expect((await ctx.call("GET", "/faces/review", undefined, null)).status).toBe(401);
+    });
+  });
+
+  it("形の正しくない書き込みは断る", async () => {
+    await withApi(async (ctx) => {
+      await seed(ctx.c);
+      expect(
+        (
+          await ctx.call("POST", "/faces/detections", {
+            model: MODEL,
+            images: [{ sha256: "xyz", faces: [] }],
+          })
+        ).status,
+      ).toBe(400);
+      expect((await ctx.call("GET", "/faces/queue")).status).toBe(400);
+    });
+  });
+});

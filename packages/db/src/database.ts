@@ -440,6 +440,28 @@ export interface Events {
   work_id: string | null;
 }
 
+export interface FaceDetections {
+  bbox_bottom: number | null;
+  bbox_left: number | null;
+  bbox_right: number | null;
+  bbox_top: number | null;
+  candidates: Generated<Json>;
+  chosen_entity_id: string | null;
+  classification: Generated<Classification>;
+  created_at: Generated<Timestamp>;
+  det_score: Numeric | null;
+  face_index: number;
+  id: Generated<string>;
+  image_height: number | null;
+  image_sha256: string;
+  image_width: number | null;
+  model: string;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  state: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface IntakeItems {
   /**
    * 承認で事実の層に足したもの（承認の取り消しに使う。決定記録 0075）
@@ -810,6 +832,7 @@ export interface DB {
   event_items: EventItems;
   event_participants: EventParticipants;
   events: Events;
+  face_detections: FaceDetections;
   intake_items: IntakeItems;
   job_runs: JobRuns;
   jobs: Jobs;

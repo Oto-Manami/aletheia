@@ -1,0 +1,479 @@
+// 顔認識の候補（設計書 決定記録 0085・0087）
+//
+// | メソッド | パス                | 内容                                                                     |
+// |----------|---------------------|--------------------------------------------------------------------------|
+// | GET      | /faces/queue        | まだ調べていない、保存済みの画像（ワーカー。?model= 必須・?untagged=1） |
+// | POST     | /faces/detections   | 画像ごとの顔と候補を書き込む（ワーカー）                                 |
+// | GET      | /faces/review       | 確かめていない顔（作業者・運営者。?entity_id= でその人が候補の顔だけ）   |
+// | POST     | /faces/decide       | 顔ごとに「この人」（accept）・「違う」（reject）を決める（作業者・運営者） |
+// | GET      | /faces/stats        | 人ごとの確かめた結果と、取り違えた組（作業者・運営者）                   |
+//
+// - 画像はファイルの中身（SHA-256）で指す。ワーカーはサーバーのファイルの控えから同じ中身の画像を読む
+// - 顔の特徴量は受け取らない・持たない。候補の人は名前（label）で受け取り、人物に引き当てる
+// - 採用すると、その中身の素材すべてから人物へ appears の紐付けを作る（出どころ ai。候補の 1 位で
+//   ない人を選んだときは、人が選んだので human）。却下は「却下した提案」として紐付けに残す
+
+import type { Database } from "@aletheia/db/client";
+import type { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { sql } from "kysely";
+import { z } from "zod";
+import { type AuthEnv, assertAdmin, assertWorker } from "./auth.ts";
+import { inTransaction, userIdOf } from "./events.ts";
+
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "sha256 は 16 進 64 桁です");
+const model = z.string().trim().min(1).max(200);
+const pixel = z.number().finite().min(0).max(100_000);
+
+const detectionsBody = z.object({
+  model,
+  images: z
+    .array(
+      z.object({
+        sha256,
+        width: z.number().int().positive().max(100_000).optional(),
+        height: z.number().int().positive().max(100_000).optional(),
+        // 候補にする顔だけ。空なら「調べたが候補にする顔が無かった」
+        faces: z
+          .array(
+            z.object({
+              bbox: z.tuple([pixel, pixel, pixel, pixel]),
+              det_score: z.number().min(0).max(1).optional(),
+              candidates: z
+                .array(
+                  z.object({
+                    label: z.string().trim().min(1).max(200),
+                    score: z.number().min(-1).max(1),
+                  }),
+                )
+                .min(1)
+                .max(10),
+            }),
+          )
+          .max(50),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+
+const decideBody = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        decision: z.enum(["accept", "reject"]),
+        // accept のとき、選んだ人（省けば候補の 1 位）
+        entity_id: z.uuid().optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+
+export interface Candidate {
+  entity_id: string | null;
+  label: string;
+  score: number;
+}
+
+/** 名前の空白を除く（参照画像のフォルダの名前と、人物の正式名を突き合わせる） */
+export function compactName(name: string): string {
+  return name.normalize("NFKC").replace(/\s+/g, "");
+}
+
+/** 人物（統合済みでないもの）を、空白を除いた正式名で引けるようにする */
+async function personsByName(db: Database): Promise<Map<string, string>> {
+  const rows = await db
+    .selectFrom("entities")
+    .select(["id", "canonical_name"])
+    .where("type", "=", "person")
+    .where("merged_into", "is", null)
+    .execute();
+  const map = new Map<string, string>();
+  for (const r of rows) map.set(compactName(r.canonical_name), r.id);
+  return map;
+}
+
+function parseCandidates(value: unknown): Candidate[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((v) => {
+    if (typeof v !== "object" || v === null) return [];
+    const c = v as Record<string, unknown>;
+    if (typeof c.label !== "string" || typeof c.score !== "number") return [];
+    return [
+      {
+        entity_id: typeof c.entity_id === "string" ? c.entity_id : null,
+        label: c.label,
+        score: c.score,
+      },
+    ];
+  });
+}
+
+function badRequest(message: string): never {
+  throw new HTTPException(400, { message });
+}
+
+export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
+  /** まだ調べていない保存済みの画像（中身ごとに 1 つ。新しい順） */
+  app.get("/faces/queue", async (c) => {
+    assertAdmin(c.get("actor"));
+    const m = model.safeParse(c.req.query("model"));
+    if (!m.success) badRequest("model を指定してください");
+    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 500);
+    const untagged = c.req.query("untagged") === "1";
+    const { rows } = await sql<{ sha256: string; width: number | null; height: number | null }>`
+      select a.sha256, max(a.width) as width, max(a.height) as height
+      from public.assets a
+      where a.media_type = 'image'
+        and a.sha256 is not null
+        and a.status = 'organized'
+        and not exists (
+          select 1 from public.face_detections f
+          where f.image_sha256 = a.sha256 and f.model = ${m.data}
+        )
+        and (not ${untagged} or not exists (
+          select 1 from public.links l
+          join public.entities e on e.id = l.to_id and e.type = 'person'
+          join public.assets s on s.id = l.from_id and s.sha256 = a.sha256
+          where l.from_type = 'asset' and l.to_type = 'entity'
+            and l.role = 'appears' and l.review_state = 'accepted'
+        ))
+      group by a.sha256
+      order by max(a.created_at) desc
+      limit ${limit}
+    `.execute(db);
+    return c.json({ items: rows });
+  });
+
+  /** 画像ごとの顔と候補を書き込む。人が確かめた顔は書き換えない */
+  app.post("/faces/detections", async (c) => {
+    const actor = c.get("actor");
+    assertAdmin(actor);
+    const body = detectionsBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) badRequest(body.error.issues[0]?.message ?? "形が正しくありません");
+    const persons = await personsByName(db);
+    const unknown = new Set<string>();
+    let faces = 0;
+    await inTransaction(db, userIdOf(actor), async (trx) => {
+      for (const image of body.data.images) {
+        const rows =
+          image.faces.length === 0
+            ? [
+                {
+                  face_index: 0,
+                  state: "none",
+                  bbox: null,
+                  det_score: null,
+                  candidates: [] as Candidate[],
+                },
+              ]
+            : image.faces.map((f, i) => ({
+                face_index: i,
+                state: "pending",
+                bbox: f.bbox.map((v) => Math.round(v)),
+                det_score: f.det_score ?? null,
+                candidates: [...f.candidates]
+                  .sort((a, b) => b.score - a.score)
+                  .map((cand) => {
+                    const id = persons.get(compactName(cand.label)) ?? null;
+                    if (!id) unknown.add(cand.label);
+                    return { entity_id: id, label: cand.label, score: cand.score };
+                  }),
+              }));
+        for (const r of rows) {
+          await trx
+            .insertInto("face_detections")
+            .values({
+              image_sha256: image.sha256,
+              model: body.data.model,
+              face_index: r.face_index,
+              bbox_left: r.bbox?.[0] ?? null,
+              bbox_top: r.bbox?.[1] ?? null,
+              bbox_right: r.bbox?.[2] ?? null,
+              bbox_bottom: r.bbox?.[3] ?? null,
+              image_width: image.width ?? null,
+              image_height: image.height ?? null,
+              det_score: r.det_score,
+              candidates: JSON.stringify(r.candidates),
+              state: r.state,
+            })
+            .onConflict((oc) =>
+              oc
+                .columns(["image_sha256", "model", "face_index"])
+                .doUpdateSet((eb) => ({
+                  bbox_left: eb.ref("excluded.bbox_left"),
+                  bbox_top: eb.ref("excluded.bbox_top"),
+                  bbox_right: eb.ref("excluded.bbox_right"),
+                  bbox_bottom: eb.ref("excluded.bbox_bottom"),
+                  image_width: eb.ref("excluded.image_width"),
+                  image_height: eb.ref("excluded.image_height"),
+                  det_score: eb.ref("excluded.det_score"),
+                  candidates: eb.ref("excluded.candidates"),
+                  state: eb.ref("excluded.state"),
+                }))
+                // 人が確かめたものは残す
+                .where("face_detections.state", "in", ["pending", "none"]),
+            )
+            .execute();
+          if (r.state === "pending") faces++;
+        }
+      }
+    });
+    return c.json({ ok: true, faces, unknown_labels: [...unknown].sort() });
+  });
+
+  /** 確かめていない顔（新しい順）。?entity_id= でその人が 1 位の候補の顔だけ */
+  app.get("/faces/review", async (c) => {
+    assertWorker(c.get("actor"));
+    const entity = c.req.query("entity_id");
+    const entityId = entity ? z.uuid().safeParse(entity) : null;
+    if (entityId && !entityId.success) badRequest("entity_id が正しくありません");
+    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 60) || 60, 1), 200);
+    let q = db
+      .selectFrom("face_detections as f")
+      .select([
+        "f.id",
+        "f.image_sha256",
+        "f.model",
+        "f.face_index",
+        "f.bbox_left",
+        "f.bbox_top",
+        "f.bbox_right",
+        "f.bbox_bottom",
+        "f.image_width",
+        "f.image_height",
+        "f.candidates",
+      ])
+      .where("f.state", "=", "pending")
+      // 保存済みの素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087）
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("assets as a")
+            .select(sql`1`.as("one"))
+            .whereRef("a.sha256", "=", "f.image_sha256"),
+        ),
+      );
+    if (entityId?.success) {
+      q = q.where(sql<boolean>`f.candidates -> 0 ->> 'entity_id' = ${entityId.data}`);
+    }
+    const faces = await q.orderBy("f.created_at", "desc").orderBy("f.id").limit(limit).execute();
+
+    const shas = [...new Set(faces.map((f) => f.image_sha256))];
+    const assets = shas.length
+      ? await db
+          .selectFrom("assets as a")
+          .leftJoin("posts as p", "p.id", "a.post_id")
+          .select([
+            "a.id",
+            "a.sha256",
+            "a.post_id",
+            sql<string | null>`public.display_title(p)`.as("post_title"),
+          ])
+          .where("a.sha256", "in", shas)
+          .execute()
+      : [];
+    const assetIds = assets.map((a) => a.id);
+    const tagged = assetIds.length
+      ? await db
+          .selectFrom("links")
+          .select(["from_id", "to_id"])
+          .where("from_type", "=", "asset")
+          .where("from_id", "in", assetIds)
+          .where("to_type", "=", "entity")
+          .where("role", "=", "appears")
+          .where("review_state", "=", "accepted")
+          .execute()
+      : [];
+
+    const { count } = await db
+      .selectFrom("face_detections")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("state", "=", "pending")
+      .executeTakeFirstOrThrow();
+
+    return c.json({
+      total_pending: Number(count),
+      items: faces.map((f) => {
+        const mine = assets.filter((a) => a.sha256 === f.image_sha256);
+        const ids = new Set(mine.map((a) => a.id));
+        return {
+          id: f.id,
+          sha256: f.image_sha256,
+          model: f.model,
+          face_index: f.face_index,
+          bbox: [f.bbox_left, f.bbox_top, f.bbox_right, f.bbox_bottom],
+          width: f.image_width,
+          height: f.image_height,
+          candidates: parseCandidates(f.candidates),
+          assets: mine.map((a) => ({ id: a.id, post_id: a.post_id, post_title: a.post_title })),
+          // その画像に既に付いている「写っている人」
+          tagged: [...new Set(tagged.filter((t) => ids.has(t.from_id)).map((t) => t.to_id))],
+        };
+      }),
+    });
+  });
+
+  /** 顔ごとに決める。採用・却下は紐付け（appears）に残す */
+  app.post("/faces/decide", async (c) => {
+    const actor = c.get("actor");
+    assertWorker(actor);
+    const body = decideBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) badRequest(body.error.issues[0]?.message ?? "形が正しくありません");
+    const userId = userIdOf(actor);
+    const result = await inTransaction(db, userId, async (trx) => {
+      let decided = 0;
+      const skipped: string[] = [];
+      for (const item of body.data.items) {
+        const face = await trx
+          .selectFrom("face_detections")
+          .select(["id", "image_sha256", "model", "candidates", "state"])
+          .where("id", "=", item.id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!face || face.state !== "pending") {
+          skipped.push(item.id);
+          continue;
+        }
+        const candidates = parseCandidates(face.candidates);
+        const top = candidates[0];
+        const chosen = item.decision === "accept" ? (item.entity_id ?? top?.entity_id) : null;
+        if (item.decision === "accept") {
+          if (!chosen) badRequest("候補の 1 位が人物に引き当たっていません。人を選んでください");
+          const person = await trx
+            .selectFrom("entities")
+            .select("id")
+            .where("id", "=", chosen)
+            .where("type", "=", "person")
+            .where("merged_into", "is", null)
+            .executeTakeFirst();
+          if (!person) badRequest("選んだ人が見つかりません");
+        }
+        const target = item.decision === "accept" ? chosen : top?.entity_id;
+        const score = candidates.find((cand) => cand.entity_id === target)?.score;
+        // 候補にいた人なら AI の提案、候補にいない人を選んだなら人が付けたもの
+        const fromAi = target !== null && target !== undefined && score !== undefined;
+        const assets = await trx
+          .selectFrom("assets")
+          .select(["id", "classification"])
+          .where("sha256", "=", face.image_sha256)
+          .execute();
+        if (target) {
+          for (const a of assets) {
+            const insert = trx.insertInto("links").values({
+              from_type: "asset",
+              from_id: a.id,
+              to_type: "entity",
+              to_id: target,
+              role: "appears",
+              origin: item.decision === "accept" && !fromAi ? "human" : "ai",
+              confidence:
+                item.decision === "accept" && !fromAi
+                  ? 1
+                  : Math.min(1, Math.max(0, Number((score ?? 0).toFixed(3)))),
+              evidence: JSON.stringify({
+                rule: "face_recognition",
+                face_detection_id: face.id,
+                model: face.model,
+                ...(score !== undefined ? { score } : {}),
+              }),
+              review_state: item.decision === "accept" ? "accepted" : "rejected",
+              created_by: userId,
+              reviewed_by: userId,
+              reviewed_at: new Date(),
+              classification: a.classification,
+            });
+            await (
+              item.decision === "accept"
+                ? insert.onConflict((oc) =>
+                    oc
+                      .columns(["from_type", "from_id", "to_type", "to_id", "role"])
+                      // 前に却下した提案なら、採用に直す。人が付けたものはそのまま
+                      .doUpdateSet({
+                        review_state: "accepted",
+                        reviewed_by: userId,
+                        reviewed_at: new Date(),
+                      })
+                      .where("links.review_state", "=", "rejected"),
+                  )
+                : insert.onConflict((oc) =>
+                    oc.columns(["from_type", "from_id", "to_type", "to_id", "role"]).doNothing(),
+                  )
+            ).execute();
+          }
+        }
+        await trx
+          .updateTable("face_detections")
+          .set({
+            state: item.decision === "accept" ? "accepted" : "rejected",
+            chosen_entity_id: item.decision === "accept" ? chosen : null,
+            reviewed_by: userId,
+            reviewed_at: new Date(),
+          })
+          .where("id", "=", face.id)
+          .execute();
+        decided++;
+      }
+      return { decided, skipped };
+    });
+    return c.json({ ok: true, ...result });
+  });
+
+  /** 人ごとの結果（候補の 1 位として出た回数と、採用・却下）と、取り違えた組 */
+  app.get("/faces/stats", async (c) => {
+    assertWorker(c.get("actor"));
+    const people = await sql<{
+      entity_id: string;
+      name: string;
+      pending: string;
+      accepted: string;
+      rejected: string;
+      replaced: string;
+    }>`
+      select e.id as entity_id, e.canonical_name as name,
+        count(*) filter (where f.state = 'pending') as pending,
+        count(*) filter (where f.state = 'accepted' and f.chosen_entity_id = e.id) as accepted,
+        count(*) filter (where f.state = 'rejected') as rejected,
+        count(*) filter (where f.state = 'accepted' and f.chosen_entity_id <> e.id) as replaced
+      from public.face_detections f
+      join public.entities e on e.id::text = f.candidates -> 0 ->> 'entity_id'
+      where f.state <> 'none'
+      group by e.id, e.canonical_name
+      order by count(*) desc, e.canonical_name
+    `.execute(db);
+    const confusions = await sql<{
+      top_id: string;
+      top_name: string;
+      chosen_id: string;
+      chosen_name: string;
+      n: string;
+    }>`
+      select t.id as top_id, t.canonical_name as top_name,
+        ch.id as chosen_id, ch.canonical_name as chosen_name, count(*) as n
+      from public.face_detections f
+      join public.entities t on t.id::text = f.candidates -> 0 ->> 'entity_id'
+      join public.entities ch on ch.id = f.chosen_entity_id
+      where f.state = 'accepted' and f.chosen_entity_id::text <> f.candidates -> 0 ->> 'entity_id'
+      group by t.id, t.canonical_name, ch.id, ch.canonical_name
+      order by count(*) desc
+      limit 30
+    `.execute(db);
+    return c.json({
+      people: people.rows.map((r) => ({
+        entity_id: r.entity_id,
+        name: r.name,
+        pending: Number(r.pending),
+        accepted: Number(r.accepted),
+        rejected: Number(r.rejected),
+        replaced: Number(r.replaced),
+      })),
+      confusions: confusions.rows.map((r) => ({
+        top: { entity_id: r.top_id, name: r.top_name },
+        chosen: { entity_id: r.chosen_id, name: r.chosen_name },
+        count: Number(r.n),
+      })),
+    });
+  });
+}

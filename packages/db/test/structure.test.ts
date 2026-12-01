@@ -43,6 +43,7 @@ describe("公開スキーマのすべての表", () => {
         "coverage_checks",
         "coverage_candidates",
         "merge_candidates",
+        "face_detections",
         "jobs",
         "job_runs",
         "quality_issues",
