@@ -2,6 +2,14 @@ export { DriveError, DriveFileStore, type DriveOptions } from "./drive.ts";
 export { LocalFileStore } from "./local.ts";
 export { MemoryFileStore } from "./memory.ts";
 export {
+  presignUrl,
+  R2Error,
+  R2FileStore,
+  type R2Options,
+  type SignInput,
+  signHeaders,
+} from "./r2.ts";
+export {
   extensionOf,
   type FinalPlace,
   finalLocation,

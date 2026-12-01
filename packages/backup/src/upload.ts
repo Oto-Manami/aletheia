@@ -1,4 +1,5 @@
-// バックアップを Drive の `_backup/db/<YYYY-MM-DD>/` に置き、古いものをごみ箱に移す（設計書 決定記録 0016）
+// バックアップを置き場（Drive・R2）の `_backup/db/<YYYY-MM-DD>/` に置き、古いものを片付ける
+// （設計書 決定記録 0016・0086）。Drive はごみ箱に移し、R2 は削除する（R2 にごみ箱は無い）
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,6 +12,13 @@ function contentType(file: string): string {
   if (file.endsWith(".gz")) return "application/gzip";
   if (file.endsWith(".json")) return "application/json";
   return "text/plain";
+}
+
+/** 記録に出す置き場の名前 */
+function labelOf(provider: string): string {
+  if (provider === "gdrive") return "Drive";
+  if (provider === "r2") return "R2";
+  return provider;
 }
 
 export interface UploadResult {
@@ -46,7 +54,8 @@ export async function uploadBackup(
       contentType(file),
     );
   }
-  log(`Drive に ${files.length} ファイルを置きました（${date}）`);
+  const label = labelOf(store.provider);
+  log(`${label} に ${files.length} ファイルを置きました（${date}）`);
 
   const after = await store.listFolders(BACKUP_FOLDER);
   const expired = new Set(
@@ -61,6 +70,6 @@ export async function uploadBackup(
     await store.trashFolder(folder.key);
     trashed.push(folder.name);
   }
-  if (trashed.length > 0) log(`古いバックアップをごみ箱に移しました: ${trashed.join(", ")}`);
+  if (trashed.length > 0) log(`${label} の古いバックアップを片付けました: ${trashed.join(", ")}`);
   return { uploaded: files, trashed };
 }

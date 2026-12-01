@@ -1,6 +1,6 @@
 # @aletheia/backup
 
-データベース（台帳）のバックアップ。設計は設計書の決定記録 0016。
+データベース（台帳）のバックアップ。設計は設計書の決定記録 0016（R2 にも置くのは 0086）。
 
 画像・動画などのファイル実体は対象外。
 
@@ -21,10 +21,11 @@
 
 ## 置き場所
 
-| いつ      | どこ                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------ |
-| 毎日 3:30 | Drive の `_backup/db/<YYYY-MM-DD>/`。直近 30 日分と、各月の 1 日の分を残し、ほかはごみ箱に移す   |
-| 毎週 日曜 | 非公開のリポジトリ `Oto-Manami/aletheia-backup` の `db/` にコミット。過去の分は Git の履歴に残る |
+| いつ      | どこ                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------ |
+| 毎日 3:30 | Drive の `_backup/db/<YYYY-MM-DD>/`。直近 30 日分と、各月の 1 日の分を残し、ほかはごみ箱に移す                     |
+| 毎日 3:30 | Cloudflare R2 の同じ場所（Secrets があるときだけ）。残す期間は Drive と同じで、ほかは削除する（R2 にごみ箱は無い） |
+| 毎週 日曜 | 非公開のリポジトリ `Oto-Manami/aletheia-backup` の `db/` にコミット。過去の分は Git の履歴に残る                   |
 
 動かすのは `aletheia-backup` の GitHub Actions（[workflow/backup.yml](workflow/backup.yml) をそのリポジトリに置く）。aletheia は公開されているため、ここでは動かさない。失敗すると GitHub の通知が届く。
 
@@ -37,6 +38,8 @@
 pnpm --filter @aletheia/backup backup create --out /path/to/db
 # Drive に置く（GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET・GOOGLE_REFRESH_TOKEN・DRIVE_ROOT_FOLDER_ID を使う）
 pnpm --filter @aletheia/backup backup upload --from /path/to/db
+# R2 に置く（R2_ACCOUNT_ID・R2_ACCESS_KEY_ID・R2_SECRET_ACCESS_KEY・R2_BUCKET を使う）
+pnpm --filter @aletheia/backup backup upload --from /path/to/db --to r2
 # SHA-256 の一覧と中身を突き合わせる
 pnpm --filter @aletheia/backup backup verify --dir /path/to/db
 ```
@@ -52,6 +55,12 @@ pnpm --filter @aletheia/backup backup verify --dir /path/to/db
    - `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`・`GOOGLE_REFRESH_TOKEN`・`DRIVE_ROOT_FOLDER_ID`: ファイル実体と同じ、専用アカウントの Drive の設定
 4. [workflow/backup.yml](workflow/backup.yml) を `aletheia-backup` の `.github/workflows/backup.yml` に置き、Actions の画面から手動で 1 回動かす（「このリポジトリにもコミットする」に印を付ける）
 5. Drive の `_backup/db/` とリポジトリの `db/` にファイルができ、`summary.json` の行数が想定どおりかを確かめる
+
+### R2 にも置く（決定記録 0086）
+
+1. Cloudflare の R2 にバックアップ用のバケットを作り、そのバケットだけに絞った API トークン（Object Read & Write）を作る
+2. `aletheia-backup` の Secrets に `R2_ACCOUNT_ID`・`R2_ACCESS_KEY_ID`・`R2_SECRET_ACCESS_KEY`・`R2_BUCKET` を入れる
+3. 新しい [workflow/backup.yml](workflow/backup.yml) を `aletheia-backup` に置き直し、Actions の画面から手動で 1 回動かす。記録に「R2 に 〜 ファイルを置きました」と出て、R2 のバケットに `_backup/db/<日付>/` ができることを確かめる
 
 Supabase のデータベースの版が上がったら、`workflow/backup.yml` の `PG_MAJOR` を同じか新しい版にする。
 
