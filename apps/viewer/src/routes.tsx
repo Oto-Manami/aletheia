@@ -15,6 +15,7 @@ const pages = {
   dashboard: () => import("./pages/Dashboard.tsx"),
   duplicates: () => import("./pages/Duplicates.tsx"),
   events: () => import("./pages/Events.tsx"),
+  faces: () => import("./pages/Faces.tsx"),
   eventView: () => import("./pages/EventView.tsx"),
   intake: () => import("./pages/IntakeList.tsx"),
   intakeDetail: () => import("./pages/IntakeDetail.tsx"),
@@ -34,6 +35,7 @@ const AssetsPage = page(pages.assets, "AssetsPage");
 const DashboardPage = page(pages.dashboard, "DashboardPage");
 const DuplicatesPage = page(pages.duplicates, "DuplicatesPage");
 const EventsPage = page(pages.events, "EventsPage");
+const FacesPage = page(pages.faces, "FacesPage");
 const EventsEmpty = page(pages.events, "EventsEmpty");
 const EventEditPage = page(pages.events, "EventEditPage");
 const EventViewPage = page(pages.eventView, "EventViewPage");
@@ -118,6 +120,7 @@ export const routes: RouteObject[] = [
       },
       { path: "dashboard", element: <DashboardPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
+      { path: "faces", element: <FacesPage /> },
       { path: "assets", element: <AssetsPage /> },
       { path: "songs", element: <SongsPage /> },
       { path: "songs/:id", element: <SongsPage /> },

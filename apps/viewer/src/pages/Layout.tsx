@@ -8,6 +8,7 @@ import {
   Menu,
   Music,
   Newspaper,
+  ScanFace,
   Search,
   Settings,
   Tv,
@@ -142,6 +143,12 @@ export function Layout() {
                 </NavLink>
               );
             })}
+          {viewer.canWork && (
+            <NavLink to="/faces" className="nav-item" onClick={close}>
+              <ScanFace size={16} aria-hidden="true" />
+              顔認識
+            </NavLink>
+          )}
           {viewer.isMember && (
             <NavLink to="/people" className="nav-item" onClick={close}>
               <Users size={16} aria-hidden="true" />

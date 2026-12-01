@@ -84,6 +84,54 @@ export interface DuplicatePair {
   right: SimilarAsset;
 }
 
+/** 顔認識の候補の人（類似度の高い順。人物に引き当たらない名前は entityId が null。決定記録 0085） */
+export interface FaceCandidate {
+  entityId: string | null;
+  label: string;
+  score: number;
+}
+
+/** 確かめていない顔 1 つ（決定記録 0087） */
+export interface FaceReviewItem {
+  id: string;
+  model: string;
+  /** 顔の枠（元の画像の画素。左・上・右・下） */
+  bbox: [number, number, number, number];
+  /** 元の画像の大きさ（分からなければ null） */
+  width: number | null;
+  height: number | null;
+  candidates: FaceCandidate[];
+  /** 同じ中身の保存済みの素材 */
+  assets: { assetId: string; postId: string | null; postTitle: string | null }[];
+  /** その画像に既に付いている「写っている人」の人物の ID */
+  tagged: string[];
+}
+
+export interface FaceDecision {
+  id: string;
+  decision: "accept" | "reject";
+  /** accept のとき選んだ人（省けば候補の 1 位） */
+  entityId?: string;
+}
+
+/** 人ごとの確かめた結果（候補の 1 位として出た顔の数え方）と、取り違えた組 */
+export interface FaceStats {
+  people: {
+    entityId: string;
+    name: string;
+    pending: number;
+    accepted: number;
+    rejected: number;
+    /** 別の人に直した */
+    replaced: number;
+  }[];
+  confusions: {
+    top: { entityId: string; name: string };
+    chosen: { entityId: string; name: string };
+    count: number;
+  }[];
+}
+
 /** 情報源の種類ごとの下書きの件数 */
 export interface IntakeKindCount {
   kind: string;
@@ -1091,6 +1139,12 @@ export interface ArchiveSource {
   }>;
   /** ダッシュボード（決定記録 0063） */
   getDashboard?(): Promise<Dashboard>;
+  /** 確かめていない顔（新しい順）と、全部の数。entityId でその人が候補の 1 位の顔だけ（決定記録 0087） */
+  listFaceReview?(entityId?: string): Promise<{ totalPending: number; items: FaceReviewItem[] }>;
+  /** 顔ごとに「この人」「違う」を決める（作業者・運営者）。決めた数と、既に決まっていた顔を返す */
+  decideFaces?(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }>;
+  /** 人ごとの確かめた結果と、取り違えた組 */
+  faceStats?(): Promise<FaceStats>;
   /** 曲ごとの参加を付ける・外す（null は未確認に戻す） */
   setItemParticipation?(itemId: string, entityId: string, status: ItemParticipation): Promise<void>;
   /** 楽曲リスト（設計書 決定記録 0059） */
