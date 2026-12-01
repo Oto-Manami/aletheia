@@ -453,6 +453,40 @@ describe("振り分けの画面", () => {
     expect(event.materials.map((m) => m.title)).toContain(approved.title);
   });
 
+  it("回・号に依らない話は、作品の名前から作品全体の出来事を作って紐付ける（決定記録 0088）", async () => {
+    const user = userEvent.setup();
+    const source = openNews();
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    const card = cards().find((c) => c.textContent?.includes("ラジオ「仮の時間」に試験 花子"))!;
+    await user.click(within(card).getByRole("button", { name: "出来事に紐付ける" }));
+    // 投稿の文に作品の名前があるので、作品全体の候補に出る
+    const whole = await within(card).findByRole("group", { name: "作品全体に紐付ける" });
+    await user.click(within(whole).getByRole("button", { name: /仮の時間/ }));
+    expect(
+      await within(card).findByRole("button", { name: "仮の時間（作品全体） の紐付けを外す" }),
+    ).toBeTruthy();
+    // 紐付けたので、もう候補に出さない
+    expect(within(card).queryByRole("group", { name: "作品全体に紐付ける" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "紐付けて保存" }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+
+    const radio = (await source.listWorks({ query: "仮の時間" }))[0]!;
+    const view = await source.getWork(radio.id);
+    expect(view.whole).not.toBeNull();
+    // 作品全体は回の一覧・出来事の一覧に出さない
+    expect(view.events.map((e) => e.id)).not.toContain(view.whole!.id);
+    expect((await source.listEvents({})).items.map((e) => e.id)).not.toContain(view.whole!.id);
+    const approved = (await source.listIntake("approved")).find((i) =>
+      i.title?.includes("ラジオ「仮の時間」に試験 花子"),
+    )!;
+    const links = (await source.getIntake(approved.id)).draft.links ?? [];
+    expect(links.filter((l) => l.role === "about" && l.to_type === "event")).toEqual([
+      expect.objectContaining({ to_id: view.whole!.id }),
+    ]);
+    // もう一度選んでも、同じ作品全体の出来事になる
+    expect((await source.ensureWorkWhole(radio.id)).id).toBe(view.whole!.id);
+  });
+
   it("ニュースは、選んだ画像（本人が写っている）だけを素材として残し、写っている人と出来事につなぐ", async () => {
     const user = userEvent.setup();
     const source = openNews();

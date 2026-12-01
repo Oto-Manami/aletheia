@@ -144,6 +144,7 @@ async function tasksOf(db: Database, subjectId: string | null) {
           left join public.events pe on pe.id = e.parent_id
           where not (e.parent_id is not null and e.kind <> 'episode'
                      and pe.kind in ('live', 'meet_greet', 'event'))
+            and e.kind <> 'work_whole'
             and not exists (select 1 from public.event_participants p
                             where p.event_id = e.id and p.entity_id = ${subject})
           order by e.starts_on desc nulls last limit ${EXAMPLES}`,

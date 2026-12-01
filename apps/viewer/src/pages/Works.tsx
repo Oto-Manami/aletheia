@@ -635,6 +635,62 @@ function byYear<T extends { startsOn: string | null }>(events: readonly T[]) {
   return [...groups.entries()];
 }
 
+/**
+ * 作品全体（決定記録 0088）。回・号に依らない素材（出演決定・番組の終了などの記事）の置き場。
+ * 中身は出来事の画面で見る。まだ無ければ、承認の画面で紐付けるときか、ここで作る
+ */
+function WorkWhole({ view, onChanged }: { view: WorkView; onChanged: () => void }) {
+  const { source, viewer } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const create = async () => {
+    if (!source.ensureWorkWhole) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await source.ensureWorkWhole(view.work.id);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="work-section" aria-labelledby="work-whole">
+      <div className="work-section-head">
+        <h2 id="work-whole">
+          作品全体
+          {view.whole && (
+            <span className="work-count">素材 {nf.format(view.whole.materials)} 件</span>
+          )}
+        </h2>
+        {view.whole ? (
+          <Link className="button" to={`/events/${view.whole.id}`}>
+            作品全体の出来事を開く
+          </Link>
+        ) : (
+          viewer.canWork &&
+          source.ensureWorkWhole && (
+            <button type="button" className="button" disabled={busy} onClick={() => void create()}>
+              <Plus size={14} aria-hidden="true" />
+              作品全体の出来事を作る
+            </button>
+          )
+        )}
+      </div>
+      <p className="quiet">
+        回・号に依らない話（出演決定・キャスト発表・番組の開始と終了など）の素材を集めます。承認の画面の「出来事」で作品の名前を打つと「（作品全体）」として紐付けられます。
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          作れませんでした: {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** 回・号の一覧（多いときは先頭だけを出し、押すと全部） */
 function WorkEvents({ view, onChanged }: { view: WorkView; onChanged: () => void }) {
   const { viewer } = useApp();
@@ -889,6 +945,7 @@ function WorkPage({ id }: { id: string }) {
                 loaded.data.work.regular && <span className="tag">レギュラー</span>
               )}
             </div>
+            <WorkWhole view={loaded.data} onChanged={reload} />
             <WorkEvents view={loaded.data} onChanged={reload} />
             <WorkImages view={loaded.data} />
           </>

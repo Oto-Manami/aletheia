@@ -22,7 +22,7 @@ import { HTTPException } from "hono/http-exception";
 import { sql } from "kysely";
 import { z } from "zod";
 import type { AuthEnv } from "./auth.ts";
-import { inTransaction, userIdOf } from "./events.ts";
+import { inTransaction, userIdOf, WORK_WHOLE } from "./events.ts";
 import { archiveSubject } from "./songs.ts";
 
 /**
@@ -187,12 +187,16 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
       subtype: string | null;
       regular: boolean;
       events: string;
+      whole_id: string | null;
       latest: string | null;
       assets: string;
     }>`
       select w.id, w.canonical_name as name, w.subtype,
         w.attributes @> '{"regular": true}' as regular,
-        (select count(*) from public.events e where e.work_id = w.id) as events,
+        (select count(*) from public.events e
+          where e.work_id = w.id and e.kind <> ${WORK_WHOLE}) as events,
+        (select e.id from public.events e
+          where e.work_id = w.id and e.kind = ${WORK_WHOLE}) as whole_id,
         (select max(e.starts_on)::text from public.events e where e.work_id = w.id) as latest,
         (select count(distinct l.from_id) from public.links l
           where l.to_type = 'entity' and l.role in ('author', 'subject', 'series')
@@ -226,6 +230,8 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
         subtype: r.subtype,
         regular: r.regular,
         events: Number(r.events),
+        // 作品全体の出来事（決定記録 0088）。まだ作っていなければ null
+        whole_id: r.whole_id,
         latest: r.latest,
         // 素材の数は目安（投稿から紐付いたものは投稿の数）
         materials: Number(r.assets),
@@ -252,7 +258,7 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
       .executeTakeFirst();
     if (!work) throw new HTTPException(404, { message: "作品が見つかりません" });
     const subject = await archiveSubject(db);
-    const [events, images] = await Promise.all([
+    const [events, images, whole] = await Promise.all([
       sql<{
         id: string;
         title: string | null;
@@ -272,14 +278,24 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
           (select count(*) from public.links l
             where l.to_type = 'event' and l.to_id = e.id and l.review_state = 'accepted') as materials
         from public.events e
-        where e.work_id = ${id.data}
+        where e.work_id = ${id.data} and e.kind <> ${WORK_WHOLE}
         order by e.starts_on desc nulls last, e.episode_number desc nulls last, e.created_at desc
       `.execute(db),
       imagesOf(id.data, subject?.id ?? null).execute(db),
+      // 作品全体の出来事（決定記録 0088）と、紐付いた素材の数
+      sql<{ id: string; materials: string }>`
+        select e.id,
+          (select count(*) from public.links l
+            where l.to_type = 'event' and l.to_id = e.id and l.review_state = 'accepted') as materials
+        from public.events e
+        where e.work_id = ${id.data} and e.kind = ${WORK_WHOLE}
+      `.execute(db),
     ]);
+    const wholeRow = whole.rows[0];
     return c.json({
       work,
       subject,
+      whole: wholeRow ? { id: wholeRow.id, materials: Number(wholeRow.materials) } : null,
       events: events.rows.map((e) => ({ ...e, materials: Number(e.materials) })),
       images: images.rows.slice(0, IMAGE_LIMIT),
       more_images: images.rows.length > IMAGE_LIMIT,
@@ -391,6 +407,48 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
   });
 
   // レギュラーの印を付け外しする。印の作品の回・号は、出来事の一覧に出さない（決定記録 0071）
+  // 作品全体の出来事を返す。無ければ作る（設計書 決定記録 0088）。回・号に依らない素材（出演決定・番組の
+  // 終了などの記事）を紐付ける先。題名は作品の名前、公開区分は作品と同じ。1 つの作品に 1 つだけ
+  app.post("/works/:id/whole", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) throw new HTTPException(404, { message: "見つかりません" });
+    const userId = userIdOf(c.get("actor"));
+    const result = await inTransaction(db, userId, async (trx) => {
+      const work = await trx
+        .selectFrom("entities")
+        .select(["id", "canonical_name as name", "classification"])
+        .where("id", "=", id.data)
+        .where("type", "=", "work")
+        .where("merged_into", "is", null)
+        .where(sql<boolean>`coalesce(subtype, '') <> all(${[...MUSIC_SUBTYPES]}::text[])`)
+        // 同時に押しても 2 つ作らないよう、作品の行で順番を取る
+        .forUpdate()
+        .executeTakeFirst();
+      if (!work) throw new HTTPException(404, { message: "作品が見つかりません" });
+      const found = await trx
+        .selectFrom("events")
+        .select(["id", "title"])
+        .where("work_id", "=", work.id)
+        .where("kind", "=", WORK_WHOLE)
+        .executeTakeFirst();
+      if (found) return { id: found.id, title: found.title ?? work.name, created: false };
+      const row = await trx
+        .insertInto("events")
+        .values({
+          kind: WORK_WHOLE,
+          title: work.name,
+          work_id: work.id,
+          classification: work.classification,
+          created_by: userId,
+          updated_by: userId,
+        })
+        .returning(["id", "title"])
+        .executeTakeFirstOrThrow();
+      return { id: row.id, title: row.title ?? work.name, created: true };
+    });
+    return c.json(result, result.created ? 201 : 200);
+  });
+
   app.post("/works/:id/regular", async (c) => {
     const id = z.uuid().safeParse(c.req.param("id"));
     if (!id.success) throw new HTTPException(404, { message: "見つかりません" });

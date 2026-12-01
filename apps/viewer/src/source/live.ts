@@ -9,7 +9,7 @@ import type { WorkGroup } from "@aletheia/intake/titles";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { draftTitle, draftWarnings, reviewReasons, untaggedImages } from "./summarize.ts";
 import { triageItemOf } from "./triage.ts";
-import type { EpisodeRow } from "./regular.ts";
+import { type EpisodeRow, WORK_WHOLE } from "./regular.ts";
 import {
   type Dashboard,
   type WorkGrouping,
@@ -1212,11 +1212,10 @@ export class LiveSource implements ArchiveSource {
     const params = new URLSearchParams();
     if (filter.subtype) params.set("subtype", filter.subtype);
     if (filter.query?.trim()) params.set("q", filter.query.trim());
-    const { items } = await this.api<{ items: WorkSummary[] }>(
-      "GET",
-      `/works${params.size > 0 ? `?${params.toString()}` : ""}`,
-    );
-    return items;
+    const { items } = await this.api<{
+      items: (Omit<WorkSummary, "wholeId"> & { whole_id?: string | null })[];
+    }>("GET", `/works${params.size > 0 ? `?${params.toString()}` : ""}`);
+    return items.map(({ whole_id, ...w }) => ({ ...w, wholeId: whole_id ?? null }));
   }
 
   async addWorkEpisodes(id: string, episodes: EpisodeRow[], dryRun: boolean) {
@@ -1224,6 +1223,15 @@ export class LiveSource implements ArchiveSource {
       created: { index: number; id: string | null; title: string }[];
       skipped: { index: number; reason: string }[];
     }>("POST", `/works/${encodeURIComponent(id)}/episodes`, { episodes, dry_run: dryRun });
+  }
+
+  async ensureWorkWhole(workId: string): Promise<{ id: string; title: string }> {
+    const r = await this.api<{ id: string; title: string }>(
+      "POST",
+      `/works/${encodeURIComponent(workId)}/whole`,
+      {},
+    );
+    return { id: r.id, title: r.title };
   }
 
   async setWorkRegular(id: string, regular: boolean): Promise<void> {
@@ -1240,6 +1248,7 @@ export class LiveSource implements ArchiveSource {
         regular: boolean;
       };
       subject: { id: string; name: string } | null;
+      whole: { id: string; materials: number } | null;
       events: {
         id: string;
         title: string | null;
@@ -1269,6 +1278,7 @@ export class LiveSource implements ArchiveSource {
     return {
       work: r.work,
       subject: r.subject,
+      whole: r.whole ?? null,
       events: r.events.map((e) => ({
         id: e.id,
         title: e.title,
@@ -1400,10 +1410,15 @@ export class LiveSource implements ArchiveSource {
       const ids = byType(q.type);
       if (ids.length === 0) continue;
       const rows = rowsOf<Record<string, string>>(
-        await this.supabase.from(q.table).select(`id, ${q.column}`).in("id", ids),
+        await this.supabase
+          .from(q.table)
+          .select(q.type === "event" ? `id, ${q.column}, kind` : `id, ${q.column}`)
+          .in("id", ids),
       );
       for (const row of rows) {
-        found.push({ id: row["id"] ?? "", type: q.type, label: row[q.column] ?? "" });
+        // 作品全体の出来事は、題名が作品の名前なので、回・号と見分けられるように添える（決定記録 0088）
+        const whole = row["kind"] === WORK_WHOLE ? "（作品全体）" : "";
+        found.push({ id: row["id"] ?? "", type: q.type, label: `${row[q.column] ?? ""}${whole}` });
       }
     }
     return refs.map(

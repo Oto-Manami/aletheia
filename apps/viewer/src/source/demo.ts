@@ -1094,6 +1094,11 @@ export class DemoSource implements ArchiveSource {
     return this.events.work(id);
   }
 
+  async ensureWorkWhole(workId: string) {
+    await this.delay();
+    return this.events.ensureWhole(workId);
+  }
+
   async setWorkRegular(id: string, regular: boolean): Promise<void> {
     await this.delay();
     this.events.setRegular(id, regular);
