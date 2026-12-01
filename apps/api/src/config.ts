@@ -39,6 +39,10 @@ const schema = z.object({
   ROLE_CACHE_SECONDS: z.coerce.number().int().min(0).max(600).default(60),
   /** 画像の見た目のハッシュを裏で計算するか（on / off。決定記録 0069） */
   IMAGE_HASH_JOB: z.enum(["on", "off"]).default("on"),
+  /** 表紙の画像の無い動画に、裏で表紙の画像を付けるか（on / off。ffmpeg を使う） */
+  VIDEO_POSTER_JOB: z.enum(["on", "off"]).default("on"),
+  /** 動画から表紙の画像を切り出す ffmpeg のコマンド */
+  FFMPEG_PATH: z.string().default("ffmpeg"),
   /** どの下書きにも紐付いていない仮置きのファイルを、1 日 1 回ごみ箱に移すか（on / off） */
   STAGING_CLEANUP_JOB: z.enum(["on", "off"]).default("on"),
   /** 仮置きの片付けで、置いてから何日たったものを移すか（それより新しいものは、下書きを作る途中かもしれない） */
