@@ -75,3 +75,37 @@ describe("本人が写っている画像だけを残す（決定記録 0084）",
     ]);
   });
 });
+
+describe("本人が撮影した画像も残す（決定記録 0089）", () => {
+  it("撮影した人に本人を付けた画像は、本人が写っていなくても残す。ほかの人が撮影しただけの画像は外す", () => {
+    const subject = "00000000-0000-4000-8000-000000000001";
+    const other = "00000000-0000-4000-8000-000000000002";
+    const draft = draftSchema.parse({
+      version: 1,
+      post: { classification: "public" },
+      assets: [
+        { ref: "by-subject", media_type: "image" },
+        { ref: "by-other", media_type: "image" },
+        { ref: "declined", media_type: "image" },
+      ],
+      links: [
+        { from: { asset: "by-subject" }, to_type: "entity", to_id: other, role: "appears" },
+        { from: { asset: "by-subject" }, to_type: "entity", to_id: subject, role: "photographer" },
+        { from: { asset: "by-other" }, to_type: "entity", to_id: other, role: "photographer" },
+        {
+          from: { asset: "declined" },
+          to_type: "entity",
+          to_id: subject,
+          role: "photographer",
+          accepted: false,
+        },
+      ],
+    });
+    const kept = onlyChosenImages(draft, new Set([subject]));
+    expect(kept.assets.map((a) => a.ref)).toEqual(["by-subject"]);
+    expect(kept.links.map((l) => [l.role, l.to_id])).toEqual([
+      ["appears", other],
+      ["photographer", subject],
+    ]);
+  });
+});

@@ -60,9 +60,13 @@ export async function archiveSubjectIds(db: Pick<Database, "selectFrom">): Promi
   return new Set(rows.map((r) => r.id));
 }
 
+/** 素材にする印になる役割: 写っている人・撮影した人（設計書 決定記録 0084・0089） */
+const KEEP_ROLES: readonly string[] = ["appears", "photographer"];
+
 /**
- * 本人が写っていると付けていない画像・動画を、下書きの素材から外す。外した素材から出ている紐付けも外す。
- * subjectIds が空（蓄積対象の人物が決まっていない）なら、写っている人（誰でも）を付けたものを残す。
+ * 本人が写っている・本人が撮影したと付けていない画像・動画を、下書きの素材から外す。外した素材から出ている
+ * 紐付けも外す。subjectIds が空（蓄積対象の人物が決まっていない）なら、写っている人・撮影した人（誰でも）を
+ * 付けたものを残す。
  * 外さなかった素材のファイル（仮置き）は承認の後に保存し、外した素材のファイル（動画の表紙の画像を含む）は
  * 保存せずに消す（apps/api の finalizeApprovedFiles）
  */
@@ -72,7 +76,7 @@ export function onlyChosenImages(draft: Draft, subjectIds: ReadonlySet<string> =
     draft.links
       .filter(
         (l) =>
-          l.role === "appears" &&
+          KEEP_ROLES.includes(l.role) &&
           l.accepted !== false &&
           (subjectIds.size === 0 || subjectIds.has(l.to_id)),
       )
