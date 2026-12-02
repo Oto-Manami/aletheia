@@ -6070,6 +6070,30 @@ button.participation {
   font-size: 11px;
 }
 
+/* 撮影した人が本人の写真（決定記録 0089）。本人の印があるときは、その上に重ねる */
+.photo-tag-photographer {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 12px);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-tag.is-on .photo-tag-photographer {
+  bottom: 34px;
+}
+
 /* 承認の画面の画像を原寸で見る（一覧は縮めた画像） */
 .source-full {
   margin-left: 8px;

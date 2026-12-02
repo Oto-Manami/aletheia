@@ -15,7 +15,7 @@ import { useApp } from "../context.tsx";
 import { channelKindLabel, formatInstant } from "../format.ts";
 import { newsDates } from "../source/news-dates.ts";
 import { draftWarnings, reviewItems } from "../source/summarize.ts";
-import { appearsOf, authorsOf, confirmPeopleTags } from "../source/tags.ts";
+import { appearsOf, authorsOf, confirmPeopleTags, photographersOf } from "../source/tags.ts";
 import {
   type Decision,
   type IntakeDetail,
@@ -52,9 +52,9 @@ export function issuesOf(draft: DraftInput): IntakeIssue[] {
 }
 
 /**
- * 承認すると保存するもの。chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、本人が写っていると付けた
- * 画像・動画だけを保存する（設計書 決定記録 0037・0057・0084。承認の処理と同じ規則）。蓄積対象の人物が
- * 決まっていなければ、写っている人（誰でも）を付けたもの
+ * 承認すると保存するもの。chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、本人が写っている・
+ * 本人が撮影したと付けた画像・動画だけを保存する（設計書 決定記録 0037・0057・0084・0089。承認の処理と同じ規則）。
+ * 蓄積対象の人物が決まっていなければ、写っている人・撮影した人（誰でも）を付けたもの
  */
 function approvalSentence(
   draft: DraftInput,
@@ -66,7 +66,9 @@ function approvalSentence(
     const all = assets.filter((a) => a.media_type === type);
     const kept = chosenOnly
       ? all.filter((a) =>
-          appearsOf(draft, a.ref).some((id) => subjectIds.size === 0 || subjectIds.has(id)),
+          [...appearsOf(draft, a.ref), ...photographersOf(draft, a.ref)].some(
+            (id) => subjectIds.size === 0 || subjectIds.has(id),
+          ),
         )
       : all;
     return { kept: kept.length, skipped: all.length - kept.length };
@@ -93,7 +95,7 @@ function approvalSentence(
     videos.skipped > 0 ? `動画 ${videos.skipped} 本` : null,
   ].filter(Boolean);
   return skipped.length > 0
-    ? `${sentence}写っている人を付けていない${skipped.join("・")}は保存しません。`
+    ? `${sentence}写っている人・撮影した人を付けていない${skipped.join("・")}は保存しません。`
     : sentence;
 }
 

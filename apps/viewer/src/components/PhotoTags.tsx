@@ -103,7 +103,7 @@ export function PhotoTags({
                 を押して印を付けます。 一緒に写っている人は、写真の下から選びます。
                 {videoCount > 0 && " 動画は、下の「再生」で中身を確かめられます。"}
                 {chosenOnly &&
-                  ` ${subject.label} が写っている写真・動画だけを素材にします（ほかの人だけが写っているものは、保存したページの中に残ります）。`}
+                  ` ${subject.label} が写っている写真・動画と、撮影した人に ${subject.label} を付けたものだけを素材にします（ほかの人だけが写っているものは、保存したページの中に残ります）。`}
               </>
             ) : (
               "読み込んでいます"
@@ -179,6 +179,9 @@ export function PhotoTags({
           const n = i + 1;
           const people = appearsOf(draft, ref);
           const on = subject !== null && people.includes(subject.id);
+          // 本人が撮影した写真も素材にする（設計書 決定記録 0089）
+          const byPhotographer =
+            subject !== null && photographersOf(draft, ref).includes(subject.id);
           const rest = people.filter((p) => p !== subject?.id);
           const preview = previewOf(draft, ref, previews);
           const video = isVideo(ref);
@@ -219,7 +222,13 @@ export function PhotoTags({
                 <span className="photo-tag-number" aria-hidden="true">
                   {n}
                 </span>
-                {chosenOnly && subject && !on && (
+                {byPhotographer && subject && (
+                  <span className="photo-tag-photographer" aria-hidden="true">
+                    <Camera size={12} />
+                    {subject.label} が撮影
+                  </span>
+                )}
+                {chosenOnly && subject && !on && !byPhotographer && (
                   <span className="photo-tag-skip">素材になりません</span>
                 )}
               </button>
