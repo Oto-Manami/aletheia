@@ -86,6 +86,11 @@ export interface Applied {
    */
   restored_links?: RestoredDecision[];
   restored_statements?: RestoredDecision[];
+  /**
+   * 素材にしなかった画像・動画を外す前の下書き（外したものがあるときだけ）。取り消すと、この下書きに戻す
+   * （設計書 決定記録 0089）。この記録を入れる前の承認には無い
+   */
+  draft_before?: unknown;
 }
 
 /** 採用に戻す前の判断（取り消しで戻すため） */
@@ -477,6 +482,8 @@ export async function approveIntakeIn(
     statement_ids: [],
     group_ids: [],
     grouped_asset_ids: [],
+    // 素材にしなかった画像を外したときは、外す前の下書きを残す（取り消しで戻す。決定記録 0089）
+    ...(draft !== parsed ? { draft_before: parsed } : {}),
   };
   const known = existing ? await existingAssets(trx, postId) : [];
   let nextPosition = known.reduce((max, k) => Math.max(max, k.position ?? 0), 0) + 1;
@@ -1041,6 +1048,8 @@ export async function undoApprovalIn(
       reviewed_at: null,
       review_note: null,
       applied: null,
+      // 承認で素材にしなかった画像を外していたら、外す前の下書きに戻す（決定記録 0089）
+      ...(a.draft_before !== undefined ? { draft: JSON.stringify(a.draft_before) } : {}),
     })
     .where("id", "=", intakeId)
     .execute();

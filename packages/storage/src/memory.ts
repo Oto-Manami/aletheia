@@ -91,9 +91,33 @@ export class MemoryFileStore implements FileStore, FolderStore {
   /** ごみ箱に移したファイル（テストの確認用） */
   readonly trashed = new Set<string>();
 
+  /** ごみ箱の中身（戻すため） */
+  private readonly bin = new Map<
+    string,
+    { path: string; bytes: Uint8Array; contentType: string; createdAt: string }
+  >();
+
   trash(key: string): Promise<void> {
-    if (this.files.delete(key)) this.trashed.add(key);
+    const file = this.files.get(key);
+    if (file && this.files.delete(key)) {
+      this.trashed.add(key);
+      this.bin.set(key, file);
+    }
     return Promise.resolve();
+  }
+
+  untrash(key: string): Promise<boolean> {
+    const file = this.bin.get(key);
+    if (!file) return Promise.resolve(false);
+    this.bin.delete(key);
+    this.trashed.delete(key);
+    this.files.set(key, file);
+    return Promise.resolve(true);
+  }
+
+  /** ごみ箱を空にする（ごみ箱の期限を過ぎた場面のテスト用） */
+  emptyTrash(): void {
+    this.bin.clear();
   }
 
   locate(key: string): Promise<FolderPath | null> {

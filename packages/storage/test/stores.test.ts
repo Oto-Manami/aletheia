@@ -27,6 +27,10 @@ describe("手元のフォルダ", () => {
         "m",
         "2026-10",
       ]);
+      // ごみ箱から元の場所に戻せる（決定記録 0089）
+      expect(await store.untrash!(moved.key)).toBe(true);
+      expect(await store.locate(moved.key)).toEqual(["message", "m", "2026-10"]);
+      expect(await store.untrash!(moved.key)).toBe(false);
       await store.trash(moved.key);
       await store.remove(`.trash/${moved.key}`);
       await expect(store.get(`.trash/${moved.key}`)).rejects.toThrow();
@@ -50,6 +54,13 @@ describe("メモリ", () => {
     await store.trash(key);
     expect(await store.locate(key)).toBeNull();
     expect(store.trashed.has(key)).toBe(true);
+    // ごみ箱から戻すと、元の場所と中身に戻る。ごみ箱を空にした後は戻せない
+    expect(await store.untrash(key)).toBe(true);
+    expect(store.pathOf(key)).toBe("c/d.jpg");
+    expect(store.trashed.has(key)).toBe(false);
+    await store.trash(key);
+    store.emptyTrash();
+    expect(await store.untrash(key)).toBe(false);
   });
 
   it("フォルダの直下のファイルを、置いた日時つきで一覧する", async () => {
@@ -170,6 +181,12 @@ function fakeDrive() {
     if (method === "PATCH" && body.includes('"trashed":true')) {
       const id = decodeURIComponent(url.pathname.split("/").pop()!);
       trashed.add(id);
+      return json({ id });
+    }
+    if (method === "PATCH" && body.includes('"trashed":false')) {
+      const id = decodeURIComponent(url.pathname.split("/").pop()!);
+      if (!parents.has(id)) return json({ error: "notFound" }, 404);
+      trashed.delete(id);
       return json({ id });
     }
     if (method === "PATCH") {
@@ -295,6 +312,17 @@ describe("Google Drive", () => {
     expect(await store.listFiles(["_staging", "fetch"])).toEqual([
       { key: a.key, name: "a.jpg", createdAt: "2026-11-01T00:00:00.000Z" },
     ]);
+  });
+
+  it("ごみ箱から戻せる。ごみ箱の期限を過ぎて消えたものは false（決定記録 0089）", async () => {
+    const fake = fakeDrive();
+    const store = drive(fake);
+    const { key } = await store.put(["_staging", "discord"], "1_01.jpg", bytes, "image/jpeg");
+    await store.trash(key);
+    expect(await store.locate(key)).toBeNull();
+    expect(await store.untrash(key)).toBe(true);
+    expect(fake.trashed.has(key)).toBe(false);
+    expect(await store.untrash("gone")).toBe(false);
   });
 
   it("検索式に入る名前の ' と \\ を逃がす", async () => {

@@ -249,6 +249,23 @@ export class DriveFileStore implements FileStore, FolderStore {
     }
   }
 
+  /** ごみ箱から戻す（ごみ箱の期限を過ぎて消えたものは false） */
+  async untrash(key: string): Promise<boolean> {
+    const res = await this.fetch(`${API}/files/${encodeURIComponent(key)}?fields=id`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${await this.accessToken()}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ trashed: false }),
+    });
+    if (res.status === 404) return false;
+    if (!res.ok) {
+      throw new DriveError(res.status, `Drive のファイルをごみ箱から戻せません（${res.status}）`);
+    }
+    return true;
+  }
+
   /** 親のフォルダを最上位のフォルダまでたどる。ごみ箱にあるもの・最上位のフォルダの外にあるものは null */
   async locate(key: string): Promise<FolderPath | null> {
     const res = await this.fetch(`${API}/files/${encodeURIComponent(key)}?fields=parents,trashed`, {

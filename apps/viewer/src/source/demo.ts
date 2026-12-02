@@ -570,6 +570,7 @@ export class DemoSource implements ArchiveSource {
       channelOwnerId: item.channelOwnerId ?? null,
       chosenImagesOnly: item.triaged === true,
       undoable: item.state === "approved" && this.recentApproved().includes(item.id),
+      droppedImages: 0,
     };
   }
 

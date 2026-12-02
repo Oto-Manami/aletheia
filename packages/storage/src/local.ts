@@ -55,6 +55,16 @@ export class LocalFileStore implements FileStore {
     await rename(full, target);
   }
 
+  /** 手元の .trash から元の場所に戻す */
+  async untrash(key: string): Promise<boolean> {
+    const source = this.pathOf(join(".trash", key));
+    if (!existsSync(source)) return false;
+    const full = this.pathOf(key);
+    await mkdir(dirname(full), { recursive: true });
+    await rename(source, full);
+    return true;
+  }
+
   locate(key: string): Promise<FolderPath | null> {
     let full: string;
     try {

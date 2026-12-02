@@ -589,15 +589,23 @@ export class LiveSource implements ArchiveSource {
   }
 
   async getIntake(id: string): Promise<IntakeDetail> {
-    const { item, draft_valid, issues, chosen_images_only, undoable, display_title } =
-      await this.api<{
-        item: IntakeDetailRow;
-        draft_valid: boolean;
-        issues: IntakeIssue[];
-        chosen_images_only?: boolean;
-        undoable?: boolean;
-        display_title?: string | null;
-      }>("GET", `/intake/${encodeURIComponent(id)}`);
+    const {
+      item,
+      draft_valid,
+      issues,
+      chosen_images_only,
+      undoable,
+      display_title,
+      dropped_images,
+    } = await this.api<{
+      item: IntakeDetailRow;
+      draft_valid: boolean;
+      issues: IntakeIssue[];
+      chosen_images_only?: boolean;
+      undoable?: boolean;
+      display_title?: string | null;
+      dropped_images?: number;
+    }>("GET", `/intake/${encodeURIComponent(id)}`);
     const [channel] = rowsOf<ChannelRow>(
       await this.supabase
         .from("channels")
@@ -624,6 +632,7 @@ export class LiveSource implements ArchiveSource {
       channelOwnerId: channel?.owner_entity_id ?? null,
       chosenImagesOnly: chosen_images_only === true,
       undoable: undoable === true,
+      droppedImages: dropped_images ?? 0,
     };
   }
 
@@ -1475,6 +1484,14 @@ export class LiveSource implements ArchiveSource {
 
   async undoApproval(id: string): Promise<void> {
     await this.api("POST", `/intake/${encodeURIComponent(id)}/undo-approve`, {});
+  }
+
+  async restoreIntakeImages(id: string): Promise<{ restored: number; missing: number }> {
+    return this.api<{ restored: number; missing: number }>(
+      "POST",
+      `/intake/${encodeURIComponent(id)}/restore-images`,
+      {},
+    );
   }
 
   async redetectIntake(): Promise<{ checked: number; updated: number }> {
