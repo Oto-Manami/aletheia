@@ -436,8 +436,15 @@ export async function restageUndoneFiles(
     const key = stored?.storage_key ?? file.storage_key;
     try {
       if (await isStaged(files, key, intake.route)) continue;
-      // ごみ箱へ移したもの（承認で選ばなかった画像）は、戻さない
-      if (!stored && !(await files.locate(key))) continue;
+      if (!stored && !(await files.locate(key))) {
+        // 承認で素材にしなかった画像はごみ箱に移している。ごみ箱にあれば戻す（決定記録 0089）。
+        // ごみ箱の期限を過ぎて消えたものは戻せない
+        if (!(await files.untrash?.(key))) continue;
+        if (await isStaged(files, key, intake.route)) {
+          report.restaged++;
+          continue;
+        }
+      }
       const moved = await files.move(key, [STAGING, safeSegment(intake.route)], file.staged_name);
       if (moved.key !== file.storage_key) {
         raw[i] = { ...file, storage_key: moved.key };
@@ -470,4 +477,95 @@ export async function restageUndoneFiles(
     }
   }
   return report;
+}
+
+/** 下書きの素材の形（承認で外した画像を戻すときに足す分） */
+interface RestoredAsset {
+  ref: string;
+  media_type: "image" | "video";
+  sha256: string;
+  byte_size: number;
+  mime_type: string;
+  original_filename: string;
+}
+
+/** 下書きの素材が指していない、仮置きの画像・動画のファイル（承認で素材にしなかったもの） */
+export function droppedImageFiles(draft: unknown, staged: StagedFile[]): StagedFile[] {
+  const assets = ((draft as { assets?: unknown } | null)?.assets ?? []) as {
+    sha256?: unknown;
+    attributes?: { poster_sha256?: unknown };
+  }[];
+  const used = new Set<unknown>(assets.flatMap((a) => [a.sha256, a.attributes?.poster_sha256]));
+  return staged.filter((f) => /^(image|video)\//.test(f.content_type ?? "") && !used.has(f.sha256));
+}
+
+/**
+ * 承認で素材にしなかった画像・動画を、下書きに戻す（承認待ち・保留の下書き。設計書 決定記録 0089）。
+ * 仮置きのファイルのうち下書きの素材が指していないものを、ごみ箱から仮置きの場所へ戻し、ファイルの情報
+ * （名前・形式・大きさ）から素材を足す。ごみ箱からも消えたものは戻せない（missing に数える）。
+ * 写っている人などの印は戻らないので、承認の画面で付け直す
+ */
+export async function restoreDroppedImages(
+  db: Database,
+  files: FileStore,
+  intakeId: string,
+): Promise<{ restored: number; missing: number }> {
+  const intake = await db
+    .selectFrom("intake_items")
+    .select(["draft", "staged_files", "route", "state", "captured_at"])
+    .where("id", "=", intakeId)
+    .executeTakeFirst();
+  if (!intake) throw new HTTPException(404, { message: "見つかりません" });
+  if (intake.state !== "pending" && intake.state !== "on_hold") {
+    throw new HTTPException(409, { message: "承認待ち・保留の下書きだけ戻せます" });
+  }
+  const staged = stagedFilesOf(intake.staged_files, files.provider);
+  const dropped = droppedImageFiles(intake.draft, staged);
+  const assets = ((intake.draft as { assets?: { ref?: unknown }[] }).assets ?? []).map((a) =>
+    String(a.ref),
+  );
+  const restored: RestoredAsset[] = [];
+  let missing = 0;
+  let next = 1;
+  const refOf = (type: "image" | "video") => {
+    while (assets.includes(`${type}-${next}`) || restored.some((r) => r.ref === `${type}-${next}`))
+      next++;
+    return `${type}-${next}`;
+  };
+  for (const file of dropped) {
+    let here = await isStaged(files, file.storage_key, intake.route);
+    if (!here && !(await files.locate(file.storage_key))) {
+      here =
+        (await files.untrash?.(file.storage_key)) === true &&
+        (await isStaged(files, file.storage_key, intake.route));
+    }
+    if (!here) {
+      missing++;
+      continue;
+    }
+    const mime = file.content_type ?? "application/octet-stream";
+    const type = mime.startsWith("video/") ? "video" : "image";
+    restored.push({
+      ref: refOf(type),
+      media_type: type,
+      sha256: file.sha256,
+      byte_size: file.size,
+      mime_type: mime,
+      original_filename: file.name,
+    });
+  }
+  if (restored.length > 0) {
+    // 戻している間に置き換わった下書きには足さない
+    await db
+      .updateTable("intake_items")
+      .set({
+        draft: sql`jsonb_set(draft, '{assets}',
+          coalesce(draft -> 'assets', '[]'::jsonb) || ${JSON.stringify(restored)}::jsonb)`,
+      })
+      .where("id", "=", intakeId)
+      .where("captured_at", "=", intake.captured_at)
+      .where("state", "in", ["pending", "on_hold"])
+      .execute();
+  }
+  return { restored: restored.length, missing };
 }

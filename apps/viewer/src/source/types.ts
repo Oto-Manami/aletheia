@@ -178,6 +178,8 @@ export interface IntakeDetail extends IntakeSummary {
   chosenImagesOnly: boolean;
   /** 承認を取り消せるか（直近に承認した 10 件で、足したものの記録があるもの。決定記録 0075） */
   undoable: boolean;
+  /** 承認で素材にしなかった画像のうち、まだ下書きに戻していないものの数（承認待ち・保留。決定記録 0089） */
+  droppedImages: number;
 }
 
 /** 下書きが指している人物・出来事などの表示名 */
@@ -1202,6 +1204,8 @@ export interface ArchiveSource {
    * 承認で足した投稿・素材・紐付けを外し、ファイルを仮置きの場所へ戻す
    */
   undoApproval(id: string): Promise<void>;
+  /** 承認で素材にしなかった画像を、下書きに戻す（決定記録 0089）。missing はごみ箱からも消えて戻せなかった数 */
+  restoreIntakeImages?(id: string): Promise<{ restored: number; missing: number }>;
   labels(refs: { id: string; type: RefLabel["type"] }[]): Promise<RefLabel[]>;
   /** 紐付けの行き先の候補を名前で探す */
   findRefs(query: string): Promise<RefLabel[]>;

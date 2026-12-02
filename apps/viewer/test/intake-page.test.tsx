@@ -807,3 +807,35 @@ describe("振り分けで残したものの写真（決定記録 0084）", () =>
     expect((draft.assets ?? []).map((a) => a.ref)).toContain(shot.ref);
   });
 });
+
+describe("承認で素材にしなかった画像を戻す（決定記録 0089）", () => {
+  it("外れた画像がある下書きに戻すボタンを出し、押すと戻して結果を知らせる", async () => {
+    const id = "d2000000-0000-4000-8000-000000000001";
+    const source = new DemoSource(0);
+    const getIntake = source.getIntake.bind(source);
+    let dropped = 2;
+    vi.spyOn(source, "getIntake").mockImplementation(async (i) => ({
+      ...(await getIntake(i)),
+      droppedImages: dropped,
+    }));
+    const restore = vi.fn(() => {
+      dropped = 0;
+      return Promise.resolve({ restored: 2, missing: 0 });
+    });
+    Object.assign(source, { restoreIntakeImages: restore });
+    const router = createMemoryRouter(routes, { initialEntries: [`/intake/${id}`] });
+    render(
+      <Ctx.Provider value={{ source, viewer: admin }}>
+        <RouterProvider router={router} />
+      </Ctx.Provider>,
+    );
+    const panel = await screen.findByRole("region", { name: "素材にしなかった画像" });
+    expect(panel.textContent).toMatch(/2\s*枚/);
+    await userEvent.click(within(panel).getByRole("button", { name: "画像を下書きに戻す" }));
+    expect(restore).toHaveBeenCalledWith(id);
+    expect(await screen.findByText(/画像 2 枚を下書きに戻しました/)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "素材にしなかった画像" })).toBeNull(),
+    );
+  });
+});

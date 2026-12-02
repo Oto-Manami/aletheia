@@ -13,6 +13,7 @@
 // | POST     | /intake/:id/reject        | 却下する（直近 10 件まで置いておく） |
 // | POST     | /intake/:id/reopen        | 却下を取り消して承認待ちへ         |
 // | POST     | /intake/:id/undo-approve  | 承認を取り消して承認待ちへ（運営者。決定記録 0075） |
+// | POST     | /intake/:id/restore-images | 承認で素材にしなかった画像を下書きに戻す（決定記録 0089） |
 // | POST     | /intake/:id/hold          | 保留する                           |
 // | POST     | /intake/:id/keep          | 振り分け: 残す（承認待ちへ）       |
 // | POST     | /intake/:id/no-mention    | 振り分け: 言及なし（記録して置き場へ） |
@@ -102,7 +103,9 @@ import {
   finalizeApprovedFiles,
   removeStagedFiles,
   readStagedFile,
+  droppedImageFiles,
   restageUndoneFiles,
+  restoreDroppedImages,
   retryPostFiles,
   stagedFilesOf,
   stageFile,
@@ -571,6 +574,11 @@ export function createApp(
       chosen_images_only: await usesChosenImagesOnly(db, item),
       // 承認を取り消せるか（直近に承認した 10 件で、足したものの記録があるもの。決定記録 0075）
       undoable: await canUndoApproval(db, item),
+      // 承認で素材にしなかった画像のうち、まだ下書きに戻していないものの数（承認待ち・保留だけ。決定記録 0089）
+      dropped_images:
+        files && (item.state === "pending" || item.state === "on_hold")
+          ? droppedImageFiles(item.draft, stagedFilesOf(item.staged_files, files.provider)).length
+          : 0,
     });
   });
 
@@ -1019,9 +1027,22 @@ export function createApp(
       for (const f of filesReport?.failed ?? []) {
         console.error(`取り消した承認のファイルを戻せませんでした: ${f.storage_key}: ${f.error}`);
       }
-      return { ok: true, post_id: result.postId, files: filesReport };
+      // 素材にしなかった画像の記録が無い前の承認は、仮置きのファイルから素材を戻す（決定記録 0089）
+      const images = files ? await restoreDroppedImages(db, files, id) : null;
+      return { ok: true, post_id: result.postId, files: filesReport, images };
     });
     return c.json(report);
+  });
+
+  /**
+   * 承認で素材にしなかった画像・動画を、下書きに戻す（承認待ち・保留の下書き。設計書 決定記録 0089）。
+   * 取り消した承認の下書きで、画像が欠けているときに使う
+   */
+  app.post("/intake/:id/restore-images", async (c) => {
+    const id = idParam(c.req.param("id"));
+    if (!files) throw new HTTPException(503, { message: "ファイルの保存先が設定されていません" });
+    const result = await inOrder(() => restoreDroppedImages(db, files, id));
+    return c.json(result);
   });
 
   /** 却下を取り消し、承認待ちに戻す（置いてある直近 10 件だけ。決定記録 0043） */

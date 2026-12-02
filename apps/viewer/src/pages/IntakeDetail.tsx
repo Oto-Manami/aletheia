@@ -52,6 +52,54 @@ export function issuesOf(draft: DraftInput): IntakeIssue[] {
 }
 
 /**
+ * 承認で素材にしなかった画像が、下書きから外れたままになっているとき（承認を取り消した下書きなど）に、
+ * 下書きに戻す（設計書 決定記録 0089）。写っている人などの印は戻らないので、戻した後に付け直す
+ */
+function RestoreImages({
+  count,
+  restore,
+  onDone,
+}: {
+  count: number;
+  restore: () => Promise<{ restored: number; missing: number }>;
+  onDone: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await restore();
+      onDone(
+        r.missing > 0
+          ? `画像 ${r.restored} 枚を下書きに戻しました（${r.missing} 枚はごみ箱からも消えていて戻せませんでした）`
+          : `画像 ${r.restored} 枚を下書きに戻しました。写っている人を付け直してください`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel panel-pad restore-images" aria-label="素材にしなかった画像">
+      <p>
+        承認で素材にしなかった画像が {count}{" "}
+        枚、この下書きから外れています（承認を取り消した下書きなど）。下書きに戻すと、写っている人を付け直せます。
+      </p>
+      <button type="button" className="button" disabled={busy} onClick={() => void run()}>
+        {busy ? "戻しています" : "画像を下書きに戻す"}
+      </button>
+      {error && (
+        <p className="error" role="alert">
+          戻せませんでした: {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
  * 承認すると保存するもの。chosenOnly（振り分けで残したもの・情報源の設定があるもの）は、本人が写っている・
  * 本人が撮影したと付けた画像・動画だけを保存する（設計書 決定記録 0037・0057・0084・0089。承認の処理と同じ規則）。
  * 蓄積対象の人物が決まっていなければ、写っている人・撮影した人（誰でも）を付けたもの
@@ -416,6 +464,19 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
 
       <div className="approval-layout">
         <div className="approval-main">
+          {detail.droppedImages > 0 && !readOnly && source.restoreIntakeImages && (
+            <RestoreImages
+              count={detail.droppedImages}
+              restore={() => source.restoreIntakeImages!(detail.id)}
+              onDone={(message) => {
+                void navigate(
+                  { pathname: `/intake/${detail.id}`, search: params.toString() },
+                  { replace: true, state: { done: message } },
+                );
+                reload();
+              }}
+            />
+          )}
           <SimilarImages
             intakeId={detail.id}
             draft={draft}

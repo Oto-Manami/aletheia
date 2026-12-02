@@ -695,3 +695,134 @@ describe("承認の取り消し（決定記録 0075）", () => {
       expect(res.status).toBe(409);
     }));
 });
+
+describe("承認の取り消しで、素材にしなかった画像も戻す（決定記録 0089）", () => {
+  /** 情報源の設定で、写っている人を付けた画像だけを素材にする下書き（a0 に本人、a1 は付けない） */
+  async function chosenOnly(ctx: Ctx, d: Seed) {
+    await ctx.c.query(
+      `update public.channels set config = config || '{"chosen_images_only": true}'
+        where key = 'sns:test_account'`,
+    );
+    const chosen = await stage(ctx, "4004", 1);
+    const other = (await (
+      await ctx.upload(
+        `/files/staging?route=discord&ref=4004&index=2&name=other.jpg`,
+        new TextEncoder().encode("写っていない画像"),
+        "image/jpeg",
+      )
+    ).json()) as StagedFile;
+    const res = await ctx.call("POST", "/intake", {
+      channel_key: "sns:test_account",
+      external_id: "4004",
+      route: "discord",
+      captured_at: "2026-10-12T21:35:00+09:00",
+      staged_files: [chosen, other],
+      draft: {
+        version: 1,
+        post: { published_at: "2026-10-12T21:30:00+09:00", classification: "public" },
+        assets: [
+          { ref: "a0", media_type: "image", sha256: chosen.sha256 },
+          {
+            ref: "a1",
+            media_type: "image",
+            sha256: other.sha256,
+            attributes: { source_url: "https://example.com/other.jpg" },
+          },
+        ],
+        links: [
+          {
+            from: { asset: "a0" },
+            to_type: "entity",
+            to_id: d.person,
+            role: "appears",
+            origin: "human",
+            confidence: 1,
+          },
+        ],
+      },
+    });
+    const { id } = (await res.json()) as { id: string };
+    const approved = await ctx.call("POST", `/intake/${id}/approve`, {});
+    expect(((await approved.json()) as { files: { unselected: number } }).files.unselected).toBe(1);
+    expect(ctx.files.trashed.has(other.storage_key)).toBe(true);
+    return { id, chosen, other };
+  }
+
+  type Detail = {
+    item: { draft: { assets: { ref: string; sha256?: string; attributes?: unknown }[] } };
+    dropped_images: number;
+  };
+
+  it("外す前の下書きに戻し、ごみ箱のファイルを仮置きの場所へ戻す", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const { id, other } = await chosenOnly(ctx, d);
+      const res = await ctx.call("POST", `/intake/${id}/undo-approve`, {});
+      expect(res.status).toBe(200);
+      expect(ctx.files.pathOf(other.storage_key)).toBe("_staging/discord/4004_02.jpg");
+      const detail = (await (await ctx.call("GET", `/intake/${id}`)).json()) as Detail;
+      // 元の素材の情報（取得元の URL など）のまま戻る
+      expect(detail.item.draft.assets).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ref: "a1",
+            sha256: other.sha256,
+            attributes: { source_url: "https://example.com/other.jpg" },
+          }),
+        ]),
+      );
+      expect(detail.dropped_images).toBe(0);
+    }));
+
+  it("記録の無い前の承認は、仮置きのファイルの情報から素材を戻す", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const { id, other } = await chosenOnly(ctx, d);
+      await ctx.c.query(
+        "update public.intake_items set applied = applied - 'draft_before' where id = $1",
+        [id],
+      );
+      const res = await ctx.call("POST", `/intake/${id}/undo-approve`, {});
+      expect(((await res.json()) as { images: unknown }).images).toEqual({
+        restored: 1,
+        missing: 0,
+      });
+      const detail = (await (await ctx.call("GET", `/intake/${id}`)).json()) as Detail;
+      expect(detail.item.draft.assets.map((a) => a.ref)).toEqual(["a0", "image-1"]);
+      expect(detail.item.draft.assets[1]).toMatchObject({
+        media_type: "image",
+        sha256: other.sha256,
+        mime_type: "image/jpeg",
+        original_filename: "other.jpg",
+      });
+      expect(ctx.files.pathOf(other.storage_key)).toBe("_staging/discord/4004_02.jpg");
+    }));
+
+  it("取り消した後に画像が欠けている下書きは、承認の画面から戻せる。ごみ箱からも消えたものは数えて知らせる", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const { id } = await chosenOnly(ctx, d);
+      // 前の版の取り消し（下書きもファイルも戻さない）で承認待ちに戻ったものと同じ状態にする
+      await ctx.c.query(
+        "update public.intake_items set applied = applied - 'draft_before' where id = $1",
+        [id],
+      );
+      const undo = await import("@aletheia/intake");
+      await undo.undoApproval(ctx.db, id);
+      let detail = (await (await ctx.call("GET", `/intake/${id}`)).json()) as Detail;
+      expect(detail.dropped_images).toBe(1);
+
+      ctx.files.emptyTrash();
+      const res = await ctx.call("POST", `/intake/${id}/restore-images`, {});
+      expect(await res.json()).toEqual({ restored: 0, missing: 1 });
+      detail = (await (await ctx.call("GET", `/intake/${id}`)).json()) as Detail;
+      expect(detail.item.draft.assets.map((a) => a.ref)).toEqual(["a0"]);
+    }));
+
+  it("戻せるのは承認待ち・保留の下書きだけ", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const { id } = await chosenOnly(ctx, d);
+      expect((await ctx.call("POST", `/intake/${id}/restore-images`, {})).status).toBe(409);
+    }));
+});
