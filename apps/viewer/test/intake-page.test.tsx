@@ -769,6 +769,43 @@ describe("振り分けで残したものの写真（決定記録 0084）", () =>
     const picked = item.images.filter((i) => i.appears).length;
     expect(marks).toHaveLength(item.images.length - picked);
   });
+  it("撮影した人に本人を付けた写真は、写っていなくても素材にし、写真に「が撮影」と出す（決定記録 0089）", async () => {
+    const source = new DemoSource(0);
+    const { items } = await source.listTriage({ source: "blog" });
+    const item = items.find((i) => i.images.some((img) => !img.appears))!;
+    const [subject] = await source.listArchiveSubjects();
+    const shot = item.images.find((img) => !img.appears)!;
+    await source.keepTriage(item.id, {
+      ...item.draft,
+      links: [
+        ...(item.draft.links ?? []),
+        {
+          from: { asset: shot.ref },
+          to_type: "entity",
+          to_id: subject!.id,
+          role: "photographer",
+          origin: "human",
+        },
+      ],
+    });
+    const router = createMemoryRouter(routes, { initialEntries: [`/intake/${item.id}`] });
+    render(
+      <Ctx.Provider value={{ source, viewer: admin }}>
+        <RouterProvider router={router} />
+      </Ctx.Provider>,
+    );
+    expect(await screen.findByText(`${subject!.label} が撮影`)).toBeTruthy();
+    const picked = item.images.filter((i) => i.appears).length;
+    expect(screen.queryAllByText("素材になりません")).toHaveLength(item.images.length - picked - 1);
+
+    // 承認すると、撮影した写真も素材になる
+    await userEvent.click(await screen.findByRole("button", { name: "承認する" }));
+    await waitFor(async () =>
+      expect((await source.listIntake("approved")).some((i) => i.id === item.id)).toBe(true),
+    );
+    const { draft } = await source.getIntake(item.id);
+    expect((draft.assets ?? []).map((a) => a.ref)).toContain(shot.ref);
+  });
 });
 
 describe("承認で素材にしなかった画像を戻す（決定記録 0089）", () => {
