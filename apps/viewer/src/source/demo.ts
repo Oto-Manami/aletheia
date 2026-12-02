@@ -50,6 +50,9 @@ import {
   type IntakeKindCount,
   type ImageSimilarity,
   type DuplicatePair,
+  type FaceDecision,
+  type FaceReviewItem,
+  type FaceStats,
   type IntakeState,
   type IntakeSummary,
   type InviteView,
@@ -255,6 +258,133 @@ export class DemoSource implements ArchiveSource {
   async listDuplicates(): Promise<{ total: number; items: DuplicatePair[] }> {
     await this.delay();
     return { total: this.duplicates.length, items: structuredClone(this.duplicates) };
+  }
+
+  /** 見本の顔認識の候補（架空。テストでは入れ替えられる。決定記録 0087） */
+  faces: FaceReviewItem[] = this.sampleFaces();
+  private faceResults: { top: string | null; chosen: string | null }[] = [];
+
+  private sampleFaces(): FaceReviewItem[] {
+    const [hanako, sakura, yui] = [PEOPLE.hanako, PEOPLE.sakura, PEOPLE.yui].map((id) => ({
+      entityId: id,
+      label: REFS.find((r) => r.id === id)?.label ?? id,
+    }));
+    const face = (
+      n: number,
+      candidates: { entityId: string; label: string; score: number }[],
+      bbox: [number, number, number, number],
+    ): FaceReviewItem => ({
+      id: `f1000000-0000-4000-8000-00000000000${n}`,
+      model: "demo",
+      bbox,
+      width: 800,
+      height: 600,
+      candidates,
+      assets: [
+        {
+          assetId: `f2000000-0000-4000-8000-00000000000${n}`,
+          postId: null,
+          postTitle: "見本の写真",
+        },
+      ],
+      tagged: [],
+    });
+    return [
+      face(
+        1,
+        [
+          { ...hanako!, score: 0.62 },
+          { ...sakura!, score: 0.31 },
+        ],
+        [300, 120, 460, 320],
+      ),
+      face(
+        2,
+        [
+          { ...sakura!, score: 0.48 },
+          { ...yui!, score: 0.45 },
+        ],
+        [120, 140, 260, 320],
+      ),
+      face(
+        3,
+        [
+          { ...yui!, score: 0.55 },
+          { ...hanako!, score: 0.2 },
+        ],
+        [520, 100, 660, 280],
+      ),
+    ];
+  }
+
+  async listFaceReview(
+    entityId?: string,
+  ): Promise<{ totalPending: number; items: FaceReviewItem[] }> {
+    await this.delay();
+    const items = this.faces.filter((f) => !entityId || f.candidates[0]?.entityId === entityId);
+    return { totalPending: this.faces.length, items: structuredClone(items) };
+  }
+
+  async decideFaces(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }> {
+    await this.delay();
+    let decided = 0;
+    const skipped: string[] = [];
+    for (const item of items) {
+      const face = this.faces.find((f) => f.id === item.id);
+      if (!face) {
+        skipped.push(item.id);
+        continue;
+      }
+      const top = face.candidates[0]?.entityId ?? null;
+      this.faces = this.faces.filter((f) => f.id !== item.id);
+      this.faceResults.push({
+        top,
+        chosen: item.decision === "accept" ? (item.entityId ?? top) : null,
+      });
+      decided++;
+    }
+    return { decided, skipped };
+  }
+
+  async faceStats(): Promise<FaceStats> {
+    await this.delay();
+    const name = (id: string) => REFS.find((r) => r.id === id)?.label ?? id;
+    const tops = [
+      ...this.faces.map((f) => ({ top: f.candidates[0]?.entityId ?? null, chosen: undefined })),
+      ...this.faceResults,
+    ];
+    const people = new Map<string, FaceStats["people"][number]>();
+    const confusions = new Map<string, FaceStats["confusions"][number]>();
+    for (const t of tops) {
+      if (!t.top) continue;
+      const p = people.get(t.top) ?? {
+        entityId: t.top,
+        name: name(t.top),
+        pending: 0,
+        accepted: 0,
+        rejected: 0,
+        replaced: 0,
+      };
+      if (t.chosen === undefined) p.pending++;
+      else if (t.chosen === null) p.rejected++;
+      else if (t.chosen === t.top) p.accepted++;
+      else {
+        p.replaced++;
+        const key = `${t.top}/${t.chosen}`;
+        const c = confusions.get(key) ?? {
+          top: { entityId: t.top, name: name(t.top) },
+          chosen: { entityId: t.chosen, name: name(t.chosen) },
+          count: 0,
+        };
+        c.count++;
+        confusions.set(key, c);
+      }
+      people.set(t.top, p);
+    }
+    return {
+      people: [...people.values()],
+      confusions: [...confusions.values()].sort((a, b) => b.count - a.count),
+    };
   }
 
   async decideDuplicate(id: string): Promise<void> {
