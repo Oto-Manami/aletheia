@@ -51,6 +51,9 @@ import {
   type IntakeKindCount,
   type ImageSimilarity,
   type DuplicatePair,
+  type FaceDecision,
+  type FaceReviewItem,
+  type FaceStats,
   type SimilarAsset,
   type IntakeState,
   type IntakeSummary,
@@ -478,6 +481,91 @@ export class LiveSource implements ArchiveSource {
 
   async decideDuplicate(id: string, decision: "same" | "distinct"): Promise<void> {
     await this.api("POST", `/duplicates/${encodeURIComponent(id)}`, { decision });
+  }
+
+  async listFaceReview(
+    entityId?: string,
+  ): Promise<{ totalPending: number; items: FaceReviewItem[] }> {
+    const r = await this.api<{
+      total_pending: number;
+      items: {
+        id: string;
+        model: string;
+        bbox: [number, number, number, number];
+        width: number | null;
+        height: number | null;
+        candidates: { entity_id: string | null; label: string; score: number }[];
+        assets: { id: string; post_id: string | null; post_title: string | null }[];
+        tagged: string[];
+      }[];
+    }>(
+      "GET",
+      `/faces/review${entityId ? `?${new URLSearchParams({ entity_id: entityId }).toString()}` : ""}`,
+    );
+    return {
+      totalPending: r.total_pending,
+      items: r.items.map((f) => ({
+        id: f.id,
+        model: f.model,
+        bbox: f.bbox,
+        width: f.width,
+        height: f.height,
+        candidates: f.candidates.map((c) => ({
+          entityId: c.entity_id,
+          label: c.label,
+          score: c.score,
+        })),
+        assets: f.assets.map((a) => ({
+          assetId: a.id,
+          postId: a.post_id,
+          postTitle: a.post_title,
+        })),
+        tagged: f.tagged,
+      })),
+    };
+  }
+
+  async decideFaces(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }> {
+    return this.api("POST", "/faces/decide", {
+      items: items.map((i) => ({
+        id: i.id,
+        decision: i.decision,
+        ...(i.entityId ? { entity_id: i.entityId } : {}),
+      })),
+    });
+  }
+
+  async faceStats(): Promise<FaceStats> {
+    const r = await this.api<{
+      people: {
+        entity_id: string;
+        name: string;
+        pending: number;
+        accepted: number;
+        rejected: number;
+        replaced: number;
+      }[];
+      confusions: {
+        top: { entity_id: string; name: string };
+        chosen: { entity_id: string; name: string };
+        count: number;
+      }[];
+    }>("GET", "/faces/stats");
+    return {
+      people: r.people.map((p) => ({
+        entityId: p.entity_id,
+        name: p.name,
+        pending: p.pending,
+        accepted: p.accepted,
+        rejected: p.rejected,
+        replaced: p.replaced,
+      })),
+      confusions: r.confusions.map((c) => ({
+        top: { entityId: c.top.entity_id, name: c.top.name },
+        chosen: { entityId: c.chosen.entity_id, name: c.chosen.name },
+        count: c.count,
+      })),
+    };
   }
 
   async intakeKinds(state: IntakeState): Promise<IntakeKindCount[]> {
