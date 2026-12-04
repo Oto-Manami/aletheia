@@ -86,7 +86,7 @@ import { registerArticleRoutes } from "./articles.ts";
 import { registerAssetRoutes, removeSeparateThumbnails } from "./assets.ts";
 import { serial } from "./serial.ts";
 import { matchSender, matchUrl } from "./urls.ts";
-import { registerEventRoutes } from "./events.ts";
+import { registerEventRoutes, userIdOf } from "./events.ts";
 import { registerSetlistRoutes } from "./setlists.ts";
 import { registerSongRoutes } from "./songs.ts";
 import { registerDashboardRoutes } from "./dashboard.ts";
@@ -111,6 +111,7 @@ import {
   stageFile,
 } from "./files.ts";
 import { addImageHashes } from "./image-hash.ts";
+import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { registerFaceRoutes } from "./faces.ts";
 import { registerSimilarRoutes } from "./similar.ts";
 
@@ -856,6 +857,8 @@ export function createApp(
       draft = ruled.draft;
       // 承認待ちで送られた下書きは、承認待ちのまま（規則で振り分けに回さない）
       if (body.state === "triage") state = ruled.triage ? "triage" : "pending";
+      // 番組告知は、作品の回への紐付けの候補を足す。レギュラーの作品の回が無ければ作る（決定記録 0090）
+      draft = (await linkBroadcastEpisode(db, draft as DraftInput, userIdOf(c.get("actor")))).draft;
     }
     // 画像の見た目のハッシュを付ける（同じ画像を見つけるため。決定記録 0069）。振り分け待ちは、残すと
     // 決まったものだけが素材になるので、ここでは計算しない（裏の計算に任せる）

@@ -29,6 +29,16 @@ export {
   withoutAliasMatches,
 } from "./collect.ts";
 export { normalizeAccount, postedAccounts } from "./accounts.ts";
+export {
+  BROADCAST_EPISODE_RULE,
+  type BroadcastHint,
+  broadcastHint,
+  type EpisodeMarks,
+  episodeMarks,
+  type EpisodeWork,
+  matchBroadcastWork,
+  withEpisodeLink,
+} from "./episodes.ts";
 export { type Draft, type DraftInput, draftSchema } from "./draft.ts";
 export {
   archiveSubjectIds,

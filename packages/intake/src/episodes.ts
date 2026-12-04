@@ -1,0 +1,132 @@
+// 番組告知の下書きから、作品と回を規則で決める（設計書 決定記録 0090）
+//
+// 番組告知の決まった形の投稿（決定記録 0073）は、下書きの記録（context）に出どころの名前（source_name）と
+// 回の題名（episode_title）を持つ。そこから作品と回の番号・配信日を読む。規則だけで読む（AI は使わない）。
+// 作品の名前はデータから受け取り、コードには書かない。
+//
+// 例（題名はすべて架空）:
+// - 出どころ「見本番組」・回の題名「【26/7/6配信】#370」 → 作品「見本番組」・#370・2026-07-06
+// - 出どころ「配信サービス」・回の題名「見本番組 第12話」 → 題名に名前のある作品「見本番組」・#12
+
+import type { DraftInput } from "./draft.ts";
+import { nameKey, workKeys } from "./titles.ts";
+
+/** 回の題名から読んだ回の番号と配信日 */
+export interface EpisodeMarks {
+  number: number | null;
+  /** 配信日（JST の暦日。YYYY-MM-DD） */
+  date: string | null;
+}
+
+const NUMBER_PATTERNS = [/#\s*(\d+)/, /第\s*(\d+)\s*話/, /第\s*(\d+)\s*回/];
+const AIR_DATE = /【\s*(\d{2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*配信\s*】/;
+
+/** 回の題名から、回の番号（#370・第370話・第370回）と配信日（【26/7/6配信】）を読む */
+export function episodeMarks(title: string): EpisodeMarks {
+  const text = title.normalize("NFKC");
+  let number: number | null = null;
+  for (const re of NUMBER_PATTERNS) {
+    const m = re.exec(text);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isSafeInteger(n) && n <= 1_000_000) number = n;
+      break;
+    }
+  }
+  let date: string | null = null;
+  const d = AIR_DATE.exec(text);
+  if (d) {
+    const y = 2000 + Number(d[1]);
+    const mo = Number(d[2]);
+    const day = Number(d[3]);
+    const t = new Date(Date.UTC(y, mo - 1, day));
+    if (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === day) {
+      date = `${y}-${String(mo).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  return { number, date };
+}
+
+/** 番組告知の下書きの手がかり（下書きの記録から読む）。番組告知でなければ null */
+export interface BroadcastHint extends EpisodeMarks {
+  sourceName: string;
+  episodeTitle: string;
+}
+
+/**
+ * 下書きの記録から、番組告知の手がかりを読む。出どころの名前・回の題名が無いか、回の番号も配信日も
+ * 読めなければ null
+ */
+export function broadcastHint(draft: Pick<DraftInput, "context">): BroadcastHint | null {
+  const context = draft.context ?? {};
+  const sourceName = context["source_name"];
+  const episodeTitle = context["episode_title"];
+  if (typeof sourceName !== "string" || typeof episodeTitle !== "string") return null;
+  const marks = episodeMarks(episodeTitle);
+  if (marks.number === null && marks.date === null) return null;
+  return { sourceName, episodeTitle, ...marks };
+}
+
+/** 照らす作品（楽曲・シングルなどは除いて渡す） */
+export interface EpisodeWork {
+  id: string;
+  name: string;
+  aliases: readonly string[];
+}
+
+/**
+ * 作品を決める。出どころの名前が作品の名前・別名と同じならその作品。違えば、回の題名に名前・別名を含む作品
+ * （いちばん長い名前で合うもの。同じ長さで 2 つ以上なら決めない）。決まらなければ null
+ */
+export function matchBroadcastWork<W extends EpisodeWork>(
+  hint: Pick<BroadcastHint, "sourceName" | "episodeTitle">,
+  works: readonly W[],
+): W | null {
+  const keyed = works.map((work) => ({ work, keys: workKeys(work.name, work.aliases) }));
+  const sourceK = nameKey(hint.sourceName);
+  const exact = keyed.filter(({ keys }) => keys.includes(sourceK));
+  if (exact.length === 1) return exact[0]!.work;
+  if (exact.length > 1) return null;
+  const titleK = nameKey(hint.episodeTitle);
+  const inTitle = keyed
+    .map(({ work, keys }) => ({
+      work,
+      length: Math.max(0, ...keys.filter((k) => titleK.includes(k)).map((k) => k.length)),
+    }))
+    .filter((c) => c.length > 0)
+    .sort((a, b) => b.length - a.length);
+  const [first, second] = inTitle;
+  if (!first || (second && second.length === first.length)) return null;
+  return first.work;
+}
+
+/** 規則が付けた、番組告知の回への紐付けの根拠 */
+export const BROADCAST_EPISODE_RULE = "broadcast_episode";
+
+/** 下書きに、回への紐付け（about）の候補を足す。同じ回への紐付けが既にあれば足さない */
+export function withEpisodeLink(
+  draft: DraftInput,
+  eventId: string,
+  evidence: Record<string, unknown>,
+): DraftInput {
+  const links = draft.links ?? [];
+  if (links.some((l) => l.from === "post" && l.to_type === "event" && l.to_id === eventId)) {
+    return draft;
+  }
+  return {
+    ...draft,
+    links: [
+      ...links,
+      {
+        from: "post",
+        to_type: "event",
+        to_id: eventId,
+        role: "about",
+        origin: "rule",
+        confidence: 1,
+        accepted: true,
+        evidence: { rule: BROADCAST_EPISODE_RULE, ...evidence },
+      },
+    ],
+  };
+}
