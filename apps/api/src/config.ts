@@ -43,6 +43,8 @@ const schema = z.object({
   VIDEO_POSTER_JOB: z.enum(["on", "off"]).default("on"),
   /** 動画から表紙の画像を切り出す ffmpeg のコマンド */
   FFMPEG_PATH: z.string().default("ffmpeg"),
+  /** 動画に映像があるかを調べる ffprobe のコマンド（映像の無いものは音声に直す） */
+  FFPROBE_PATH: z.string().default("ffprobe"),
   /** どの下書きにも紐付いていない仮置きのファイルを、1 日 1 回ごみ箱に移すか（on / off） */
   STAGING_CLEANUP_JOB: z.enum(["on", "off"]).default("on"),
   /** 仮置きの片付けで、置いてから何日たったものを移すか（それより新しいものは、下書きを作る途中かもしれない） */

@@ -4,19 +4,30 @@
 //   取得先のサイトの表紙の画像を付けて届いたもの（X・YouTube など）は、そのまま使う
 // - 動画を仮置きの場所から読み、1 コマ切り出して、同じ経路の仮置きの場所に置き、下書きに付ける。
 //   承認すると、ほかの表紙の画像と同じく variant = preview で残る（files.ts）
+// - 映像の無い動画（m4a の音声が video/mp4 で届いたものなど）は、表紙を作らず、素材の種類を音声（audio）に
+//   直す。形式の名前では見分けられないので、ffprobe で中身を見る
 // - 1 件ずつ順に行う。切り出せなかったものは、この起動の間は飛ばす
 
 import type { Database } from "@aletheia/db/client";
 import { type FileStore, safeSegment } from "@aletheia/storage";
 import { sql } from "kysely";
 import { type StagedFile, stageFile, stagedFilesOf } from "./files.ts";
-import { extractPoster, FfmpegMissingError, type PosterOptions } from "./video-poster.ts";
+import {
+  audioMimeOf,
+  extractPoster,
+  FfmpegMissingError,
+  type PosterOptions,
+  probeStreams,
+  type StreamKinds,
+} from "./video-poster.ts";
 
 export interface PosterRunResult {
   /** 表紙の画像を付けた動画の数 */
   added: number;
   /** 読めなかった・切り出せなかった動画の数 */
   failed: number;
+  /** 映像が無いので音声に直した数 */
+  audio: number;
 }
 
 /** 1 回にまとめて読む件数 */
@@ -27,6 +38,7 @@ const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface DraftAsset {
+  [key: string]: unknown;
   ref?: unknown;
   media_type?: unknown;
   sha256?: unknown;
@@ -61,13 +73,15 @@ export async function addVideoPosters(
     skip?: Set<string>;
     pauseMs?: number;
     extract?: (video: Uint8Array) => Promise<Uint8Array | null>;
+    probe?: (media: Uint8Array) => Promise<StreamKinds | null>;
     poster?: PosterOptions;
   } = {},
 ): Promise<PosterRunResult> {
   const skip = options.skip ?? new Set<string>();
   const pause = options.pauseMs ?? 0;
   const extract = options.extract ?? ((video) => extractPoster(video, options.poster));
-  const result: PosterRunResult = { added: 0, failed: 0 };
+  const probe = options.probe ?? ((media) => probeStreams(media, options.poster));
+  const result: PosterRunResult = { added: 0, failed: 0, audio: 0 };
 
   // この回で見た下書き（途中で置き換わった下書きを、同じ回で何度も読まない）
   const seen = new Set<string>();
@@ -101,9 +115,38 @@ export async function addVideoPosters(
           missed = true;
           continue;
         }
+        const bytes = await files.get(video.storage_key);
+        // 映像が無ければ、表紙を作らず音声に直す（調べられなければ、これまでどおり表紙を作ってみる）
+        const kinds = await probe(bytes);
+        if (kinds && !kinds.video && kinds.audio) {
+          const mime = audioMimeOf(
+            typeof asset["mime_type"] === "string" ? asset["mime_type"] : video.content_type,
+          );
+          const at = (key: string) => sql.val(["assets", String(index), key]);
+          const changed = await db
+            .updateTable("intake_items")
+            .set({
+              draft: sql`jsonb_set(jsonb_set(draft, ${at("media_type")}::text[], '"audio"'::jsonb),
+                ${at("mime_type")}::text[], to_jsonb(${mime}::text))`,
+              // 仮置きのファイルの形式も合わせる（承認の画面で音声として流す）
+              staged_files: sql`(select coalesce(jsonb_agg(
+                  case when f ->> 'sha256' = ${asset.sha256}
+                    then jsonb_set(f, '{content_type}', to_jsonb(${mime}::text)) else f end
+                  order by n), '[]'::jsonb)
+                from jsonb_array_elements(staged_files) with ordinality as t(f, n))`,
+            })
+            .where("id", "=", item.id)
+            .where("captured_at", "=", item.captured_at)
+            .where("state", "in", ["pending", "on_hold"])
+            .where(sql<boolean>`draft #>> ${at("sha256")}::text[] = ${asset.sha256}`)
+            .executeTakeFirst();
+          if (Number(changed.numUpdatedRows) > 0) result.audio++;
+          if (pause > 0) await wait(pause);
+          continue;
+        }
         let poster: Uint8Array | null = null;
         try {
-          poster = await extract(await files.get(video.storage_key));
+          poster = await extract(bytes);
         } catch (e) {
           if (e instanceof FfmpegMissingError) throw e;
         }
@@ -176,9 +219,9 @@ export function startVideoPosterJob(
         pauseMs: options.pauseMs ?? 200,
         ...(options.poster ? { poster: options.poster } : {}),
       });
-      if (r.added + r.failed > 0) {
+      if (r.added + r.failed + r.audio > 0) {
         console.log(
-          `動画の表紙の画像: ${r.added} 本に付けました（切り出せなかったもの ${r.failed} 本）`,
+          `動画の表紙の画像: ${r.added} 本に付けました（切り出せなかったもの ${r.failed} 本、映像が無いので音声に直したもの ${r.audio} 本）`,
         );
       }
     } catch (e) {
