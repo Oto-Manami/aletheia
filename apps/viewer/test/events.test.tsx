@@ -2,7 +2,7 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { Ctx } from "../src/context.tsx";
 import { routes } from "../src/routes.tsx";
 import { DemoSource } from "../src/source/demo.ts";
@@ -103,6 +103,12 @@ describe("出来事", () => {
   });
 
   it("まとまりの画面に日程が並び、日付・部・会場だけで日程を足せる。日程はまとまりの画面で開く", async () => {
+    // 足す日程（2026-12-02）がまだ先の日として扱われるよう、今日を固定する（過ぎた日は出演が「出演した」になる）
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00+09:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const user = userEvent.setup();
     const { source } = open("/events/e1000000-0000-4000-8000-000000000003/edit");
     await screen.findByRole("heading", { name: "出来事を直す" });
