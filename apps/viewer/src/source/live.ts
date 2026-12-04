@@ -51,6 +51,7 @@ import {
   type IntakeKindCount,
   type ImageSimilarity,
   type DuplicatePair,
+  type FaceDecidedItem,
   type FaceDecision,
   type FaceReviewItem,
   type FaceStats,
@@ -483,46 +484,44 @@ export class LiveSource implements ArchiveSource {
     await this.api("POST", `/duplicates/${encodeURIComponent(id)}`, { decision });
   }
 
+  async listFaceDecided(filter: {
+    entityId?: string;
+    state?: "accepted" | "rejected";
+    before?: string;
+  }): Promise<FaceDecidedItem[]> {
+    const q = new URLSearchParams();
+    if (filter.entityId) q.set("entity_id", filter.entityId);
+    if (filter.state) q.set("state", filter.state);
+    if (filter.before) q.set("before", filter.before);
+    const r = await this.api<{
+      items: (ApiFace & {
+        state: "accepted" | "rejected";
+        chosen: { entity_id: string; name: string } | null;
+        reviewed_at: string | null;
+        reviewed_by_name: string | null;
+      })[];
+    }>("GET", `/faces/decided${q.size ? `?${q.toString()}` : ""}`);
+    return r.items.map((f) => ({
+      ...faceFromApi(f),
+      state: f.state,
+      chosen: f.chosen ? { entityId: f.chosen.entity_id, name: f.chosen.name } : null,
+      reviewedAt: f.reviewed_at,
+      reviewedByName: f.reviewed_by_name,
+    }));
+  }
+
+  async undoFace(id: string): Promise<void> {
+    await this.api("POST", `/faces/${encodeURIComponent(id)}/undo`);
+  }
+
   async listFaceReview(
     entityId?: string,
   ): Promise<{ totalPending: number; items: FaceReviewItem[] }> {
-    const r = await this.api<{
-      total_pending: number;
-      items: {
-        id: string;
-        model: string;
-        bbox: [number, number, number, number];
-        width: number | null;
-        height: number | null;
-        candidates: { entity_id: string | null; label: string; score: number }[];
-        assets: { id: string; post_id: string | null; post_title: string | null }[];
-        tagged: string[];
-      }[];
-    }>(
+    const r = await this.api<{ total_pending: number; items: ApiFace[] }>(
       "GET",
       `/faces/review${entityId ? `?${new URLSearchParams({ entity_id: entityId }).toString()}` : ""}`,
     );
-    return {
-      totalPending: r.total_pending,
-      items: r.items.map((f) => ({
-        id: f.id,
-        model: f.model,
-        bbox: f.bbox,
-        width: f.width,
-        height: f.height,
-        candidates: f.candidates.map((c) => ({
-          entityId: c.entity_id,
-          label: c.label,
-          score: c.score,
-        })),
-        assets: f.assets.map((a) => ({
-          assetId: a.id,
-          postId: a.post_id,
-          postTitle: a.post_title,
-        })),
-        tagged: f.tagged,
-      })),
-    };
+    return { totalPending: r.total_pending, items: r.items.map(faceFromApi) };
   }
 
   async decideFaces(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }> {
@@ -2460,4 +2459,33 @@ interface EventDetailResponse {
     role: string;
     images?: { asset_id: string; file_asset_id: string | null }[];
   }[];
+}
+
+/** API が返す顔（顔認識の候補） */
+interface ApiFace {
+  id: string;
+  model: string;
+  bbox: [number, number, number, number];
+  width: number | null;
+  height: number | null;
+  candidates: { entity_id: string | null; label: string; score: number }[];
+  assets: { id: string; post_id: string | null; post_title: string | null }[];
+  tagged: string[];
+}
+
+function faceFromApi(f: ApiFace): FaceReviewItem {
+  return {
+    id: f.id,
+    model: f.model,
+    bbox: f.bbox,
+    width: f.width,
+    height: f.height,
+    candidates: f.candidates.map((c) => ({
+      entityId: c.entity_id,
+      label: c.label,
+      score: c.score,
+    })),
+    assets: f.assets.map((a) => ({ assetId: a.id, postId: a.post_id, postTitle: a.post_title })),
+    tagged: f.tagged,
+  };
 }

@@ -3,6 +3,7 @@
 //
 // - 確かめる: 顔を 1 つずつ。「この人」「違う」「別の人」
 // - 人ごと: 人を 1 人選び、その人が候補の 1 位の顔をまとめて並べる。違うものだけ外して、まとめて決める
+// - 判定済み: 決めた顔を、誰がいつ・どう決めたかと一緒に新しい順に。取り消せる
 // - 精度: 人ごとの確かめた結果と、取り違えた組
 
 import { ImageOff } from "lucide-react";
@@ -10,15 +11,25 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { BackLink } from "../components/BackLink.tsx";
 import { useApp } from "../context.tsx";
-import type { FaceDecision, FaceReviewItem, FaceStats, PersonSummary } from "../source/types.ts";
+import { formatInstant } from "../format.ts";
+import type {
+  FaceDecidedItem,
+  FaceDecision,
+  FaceReviewItem,
+  FaceStats,
+  PersonSummary,
+} from "../source/types.ts";
 import { useLoad } from "../use-load.ts";
 
-type Tab = "review" | "person" | "stats";
+type Tab = "review" | "person" | "decided" | "stats";
 const TABS: { key: Tab; label: string }[] = [
   { key: "review", label: "確かめる" },
   { key: "person", label: "人ごと" },
+  { key: "decided", label: "判定済み" },
   { key: "stats", label: "精度" },
 ];
+
+const PAGE = 60;
 
 function percent(score: number): string {
   return `${Math.round(score * 100)}%`;
@@ -385,6 +396,177 @@ function PersonTab({
   );
 }
 
+function DecidedTab({ people, onChanged }: { people: PersonSummary[]; onChanged: () => void }) {
+  const [params, setParams] = useSearchParams();
+  const person = params.get("person") ?? "";
+  const rawState = params.get("state") ?? "";
+  const state = rawState === "accepted" || rawState === "rejected" ? rawState : "";
+
+  const setFilter = (key: "person" | "state", value: string) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", "decided");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  };
+
+  return (
+    <>
+      <p className="quiet">
+        決めた顔を、新しい順に並べます。間違えたときは「取り消す」で、確かめていない顔に戻せます（その判定で付けた「写っている人」も外れます）。
+      </p>
+      <div className="face-filters">
+        <label>
+          人
+          <select value={person} onChange={(e) => setFilter("person", e.target.value)}>
+            <option value="">すべて</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          結果
+          <select value={state} onChange={(e) => setFilter("state", e.target.value)}>
+            <option value="">すべて</option>
+            <option value="accepted">人を決めた</option>
+            <option value="rejected">違う</option>
+          </select>
+        </label>
+      </div>
+      {/* 絞り込みを変えたら、読み込んだ続き・取り消した顔の覚えを捨てて作り直す */}
+      <DecidedList key={`${person}/${state}`} person={person} state={state} onChanged={onChanged} />
+    </>
+  );
+}
+
+function DecidedList({
+  person,
+  state,
+  onChanged,
+}: {
+  person: string;
+  state: "accepted" | "rejected" | "";
+  onChanged: () => void;
+}) {
+  const { source } = useApp();
+  const filter = useMemo(() => {
+    const f: { entityId?: string; state?: "accepted" | "rejected" } = {};
+    if (person) f.entityId = person;
+    if (state) f.state = state;
+    return f;
+  }, [person, state]);
+  const [first] = useLoad(() => source.listFaceDecided!(filter), [source, filter]);
+  const [extra, setExtra] = useState<FaceDecidedItem[]>([]);
+  const [more, setMore] = useState<boolean | null>(null);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  if (first.status === "loading") return <p className="quiet">読み込んでいます</p>;
+  if (first.status === "error") {
+    return (
+      <p className="error" role="alert">
+        読めませんでした: {first.error.message}
+      </p>
+    );
+  }
+  const all = [...first.data, ...extra.filter((e) => !first.data.some((f) => f.id === e.id))];
+  const items = all.filter((f) => !removed.has(f.id));
+  const hasMore = more ?? first.data.length >= PAGE;
+
+  const loadMore = async () => {
+    const last = all.at(-1)?.reviewedAt;
+    if (!last) return;
+    setBusy(true);
+    try {
+      const next = await source.listFaceDecided!({ ...filter, before: last });
+      setExtra((prev) => [...prev, ...next]);
+      setMore(next.length >= PAGE);
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undo = async (id: string) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await source.undoFace!(id);
+      setRemoved((prev) => new Set(prev).add(id));
+      onChanged();
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {failure && (
+        <p className="error" role="alert">
+          {failure}
+        </p>
+      )}
+      {items.length === 0 && <p className="empty">判定済みの顔はありません。</p>}
+      <ol className="face-list" aria-label="判定済みの顔">
+        {items.map((face) => {
+          const top = face.candidates[0];
+          const result =
+            face.state === "accepted"
+              ? face.chosen && face.chosen.entityId !== top?.entityId
+                ? `${face.chosen.name}（候補は ${top?.label ?? "?"}）`
+                : (face.chosen?.name ?? "?")
+              : `違う（候補は ${top?.label ?? "?"}）`;
+          return (
+            <li key={face.id} className="panel panel-pad face-card" aria-label={`判定 ${result}`}>
+              <FaceOnImage face={face} />
+              <div className="face-info">
+                <p className={face.state === "accepted" ? "face-result" : "face-result rejected"}>
+                  {face.state === "accepted" ? "この人: " : ""}
+                  {result}
+                </p>
+                <ol className="face-candidates" aria-label="候補">
+                  {face.candidates.slice(0, 3).map((c, i) => (
+                    <li key={`${c.label}-${i}`}>
+                      {c.label} <span className="quiet">{percent(c.score)}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="quiet">
+                  {face.reviewedByName ?? "（名前なし）"}
+                  {face.reviewedAt && ` ・ ${formatInstant(face.reviewedAt)}`}
+                </p>
+                {face.assets[0]?.postTitle && <p className="quiet">{face.assets[0].postTitle}</p>}
+                <div className="face-actions">
+                  <button
+                    type="button"
+                    className="button small"
+                    disabled={busy}
+                    onClick={() => void undo(face.id)}
+                  >
+                    取り消す
+                  </button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {hasMore && (
+        <button type="button" className="button" disabled={busy} onClick={() => void loadMore()}>
+          もっと見る
+        </button>
+      )}
+    </>
+  );
+}
+
 function StatsTab({ stats }: { stats: FaceStats | null }) {
   if (!stats) return <p className="quiet">読み込んでいます</p>;
   if (stats.people.length === 0) return <p className="empty">まだ候補がありません。</p>;
@@ -450,7 +632,12 @@ export function FacesPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "review";
   const [statsVersion, setStatsVersion] = useState(0);
-  const supported = "listFaceReview" in source && "decideFaces" in source && "faceStats" in source;
+  const supported =
+    "listFaceReview" in source &&
+    "decideFaces" in source &&
+    "faceStats" in source &&
+    "listFaceDecided" in source &&
+    "undoFace" in source;
   const [people] = useLoad(() => source.listPeople(), [source]);
   const [stats] = useLoad(
     () => (supported ? source.faceStats!() : Promise.resolve(null)),
@@ -505,6 +692,7 @@ export function FacesPage() {
       <div className="face-body">
         {tab === "review" && <ReviewTab people={list} onDecided={changed} />}
         {tab === "person" && <PersonTab people={list} stats={statsData} onDecided={changed} />}
+        {tab === "decided" && <DecidedTab people={list} onChanged={changed} />}
         {tab === "stats" && <StatsTab stats={statsData} />}
       </div>
     </section>

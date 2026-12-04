@@ -6212,3 +6212,22 @@ button.participation {
 .face-body {
   margin-top: 12px;
 }
+.face-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 8px 0 12px;
+}
+.face-filters label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.face-result {
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.face-result.rejected {
+  color: var(--muted);
+}
