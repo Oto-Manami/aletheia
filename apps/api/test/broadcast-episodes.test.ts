@@ -30,7 +30,7 @@ async function setup(ctx: Ctx) {
   );
   await ctx.c.query(
     `insert into public.channels (key, name, kind, availability, item_unit, config, classification)
-     values ('mihon-stream', '見本配信', 'video', 'free', 'post',
+     values ('mihon_stream', '見本配信', 'video', 'free', 'post',
              '{"source_names": ["見本配信", "見本で会おう", "もっと！見本で会おう", "見本の歌番組"]}', 'public')`,
   );
   return { regular, more, guest };
@@ -38,7 +38,7 @@ async function setup(ctx: Ctx) {
 
 const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: string) =>
   ctx.call("POST", "/intake", {
-    channel_key: "mihon-stream",
+    channel_key: "mihon_stream",
     external_id: externalId,
     route: "discord",
     route_ref: "1",
