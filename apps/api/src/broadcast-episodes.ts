@@ -6,12 +6,14 @@
 // - 無い回: 作品がレギュラー（決定記録 0071）なら作る。題名は「作品名 #番号」、公開の出来事。本人の出演は
 //   付けない（未確認。決定記録 0072 の unknown と同じ）。レギュラーでなければ紐付けない
 // 回は下書きを承認しなくても残る（却下しても作品の回の一覧は埋まる）。下書きには回への about の候補を足す。
+// 投稿の日付が空なら、配信日を入れる（作品が決まらなくても入れる）
 
 import type { Database } from "@aletheia/db/client";
 import {
   broadcastHint,
   type DraftInput,
   matchBroadcastWork,
+  withBroadcastDate,
   withEpisodeLink,
 } from "@aletheia/intake";
 import { sql } from "kysely";
@@ -30,16 +32,17 @@ export interface BroadcastEpisodeResult {
 }
 
 /**
- * 番組告知の下書きに、作品の回への紐付けの候補を足す。番組告知でない・作品が決まらない・レギュラーでない作品の
- * 回が無いときは、下書きをそのまま返す
+ * 番組告知の下書きに、投稿の日付（空なら配信日）と、作品の回への紐付けの候補を足す。番組告知でなければ
+ * 下書きをそのまま返す。作品が決まらない・レギュラーでない作品の回が無いときは、紐付けは足さない
  */
 export async function linkBroadcastEpisode(
   db: Database,
-  draft: DraftInput,
+  input: DraftInput,
   userId: string | null,
 ): Promise<BroadcastEpisodeResult> {
-  const hint = broadcastHint(draft);
-  if (!hint) return { draft, created: false };
+  const hint = broadcastHint(input);
+  if (!hint) return { draft: input, created: false };
+  const draft = withBroadcastDate(input, hint);
   const works = await db
     .selectFrom("entities")
     .select(["id", "canonical_name as name", "aliases"])

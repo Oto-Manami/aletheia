@@ -5,6 +5,7 @@ import {
   broadcastHint,
   episodeMarks,
   matchBroadcastWork,
+  withBroadcastDate,
   withEpisodeLink,
 } from "../src/episodes.ts";
 import type { DraftInput } from "../src/draft.ts";
@@ -118,5 +119,31 @@ describe("withEpisodeLink", () => {
   it("同じ回への紐付けがあれば足さない", () => {
     const once = withEpisodeLink(base, eventId, {});
     expect(withEpisodeLink(once, eventId, {})).toBe(once);
+  });
+});
+
+describe("withBroadcastDate", () => {
+  const base: DraftInput = { version: 1, post: { classification: "public" } };
+
+  it("投稿の日付が空なら、配信日を日の精度で入れる", () => {
+    expect(withBroadcastDate(base, { date: "2026-07-06" }).post).toEqual({
+      classification: "public",
+      published_date: "2026-07-06",
+      published_date_precision: "day",
+    });
+  });
+
+  it("日付・日時が既にある・配信日が読めないときは変えない", () => {
+    const dated: DraftInput = {
+      ...base,
+      post: { ...base.post, published_date: "2026-01-02", published_date_precision: "day" },
+    };
+    expect(withBroadcastDate(dated, { date: "2026-07-06" })).toBe(dated);
+    const timed: DraftInput = {
+      ...base,
+      post: { ...base.post, published_at: "2026-01-02T10:00:00+09:00" },
+    };
+    expect(withBroadcastDate(timed, { date: "2026-07-06" })).toBe(timed);
+    expect(withBroadcastDate(base, { date: null })).toBe(base);
   });
 });
