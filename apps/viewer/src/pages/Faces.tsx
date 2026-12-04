@@ -35,15 +35,28 @@ function percent(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
 
-/** 素材の縮めた画像の URL（読めなければ null、読み込み中は undefined） */
-function useThumb(assetId: string | undefined): string | null | undefined {
+/**
+ * 素材の画像の URL（読めなければ null、読み込み中は undefined）。thumbnail は縮めた画像、original は原本
+ * （原本を読めない版・読めなかったときは縮めた画像）
+ */
+function useImage(
+  assetId: string | undefined,
+  kind: "thumbnail" | "original" = "thumbnail",
+): string | null | undefined {
   const { source } = useApp();
   const [url, setUrl] = useState<{ id: string; url: string | null } | null>(null);
   useEffect(() => {
     if (!assetId) return;
     let stopped = false;
     let release: (() => void) | undefined;
-    void (source.assetThumbnail?.(assetId) ?? Promise.resolve(null)).then((loaded) => {
+    const load = async () => {
+      if (kind === "original") {
+        const original = await source.assetOriginal?.(assetId).catch(() => null);
+        if (original) return original;
+      }
+      return (await source.assetThumbnail?.(assetId)) ?? null;
+    };
+    void load().then((loaded) => {
       if (stopped) return loaded?.release();
       release = loaded?.release;
       setUrl({ id: assetId, url: loaded?.url ?? null });
@@ -52,7 +65,7 @@ function useThumb(assetId: string | undefined): string | null | undefined {
       stopped = true;
       release?.();
     };
-  }, [source, assetId]);
+  }, [source, assetId, kind]);
   if (!assetId) return null;
   return url?.id === assetId ? url.url : undefined;
 }
@@ -65,14 +78,22 @@ function NoImage({ loading }: { loading: boolean }) {
   );
 }
 
-/** 画像全体に、顔の枠を重ねて見せる */
-export function FaceOnImage({ face }: { face: FaceReviewItem }) {
-  const url = useThumb(face.assets[0]?.assetId);
+/** 画像全体に、顔の枠を重ねて見せる。onOpen を渡すと、押して拡大できる */
+export function FaceOnImage({
+  face,
+  onOpen,
+  kind = "thumbnail",
+}: {
+  face: FaceReviewItem;
+  onOpen?: () => void;
+  kind?: "thumbnail" | "original";
+}) {
+  const url = useImage(face.assets[0]?.assetId, kind);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const w = face.width ?? natural?.w;
   const h = face.height ?? natural?.h;
   const [l, t, r, b] = face.bbox;
-  return (
+  const body = (
     <div className="face-image">
       {url ? (
         <img
@@ -99,11 +120,51 @@ export function FaceOnImage({ face }: { face: FaceReviewItem }) {
       )}
     </div>
   );
+  if (!onOpen) return body;
+  return (
+    <button type="button" className="face-image-button" aria-label="拡大する" onClick={onOpen}>
+      {body}
+    </button>
+  );
+}
+
+/** 画像を大きく見せる（原本を読めればそれ）。外側か「閉じる」・Esc で閉じる */
+export function FaceZoom({ face, onClose }: { face: FaceReviewItem; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const top = face.candidates[0];
+  return (
+    <div
+      className="face-zoom"
+      role="dialog"
+      aria-modal="true"
+      aria-label="拡大した画像"
+      onClick={onClose}
+    >
+      <div className="face-zoom-body" onClick={(e) => e.stopPropagation()}>
+        <FaceOnImage face={face} kind="original" />
+        <div className="face-zoom-foot">
+          <span>
+            {top ? `${top.label} ${percent(top.score)}` : ""}
+            {face.assets[0]?.postTitle ? ` ・ ${face.assets[0].postTitle}` : ""}
+          </span>
+          <button type="button" className="button small" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** 顔のところだけを切り抜いて見せる（周りを少し広めに） */
 export function FaceCrop({ face }: { face: FaceReviewItem }) {
-  const url = useThumb(face.assets[0]?.assetId);
+  const url = useImage(face.assets[0]?.assetId);
   const [l, t, r, b] = face.bbox;
   if (!url || !face.width || !face.height) {
     return url ? <FaceOnImage face={face} /> : <NoImage loading={url === undefined} />;
@@ -164,6 +225,7 @@ function ReviewTab({ people, onDecided }: { people: PersonSummary[]; onDecided: 
   const [done, setDone] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<FaceReviewItem | null>(null);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
 
   const decide = async (decision: FaceDecision) => {
@@ -191,6 +253,7 @@ function ReviewTab({ people, onDecided }: { people: PersonSummary[]; onDecided: 
   const open = list.data.items.filter((f) => !done.has(f.id));
   return (
     <>
+      {zoom && <FaceZoom face={zoom} onClose={() => setZoom(null)} />}
       <p className="quiet">
         残り {Math.max(list.data.totalPending - done.size, 0)}{" "}
         顔。枠で囲んだ顔が誰かを選んでください。
@@ -219,8 +282,11 @@ function ReviewTab({ people, onDecided }: { people: PersonSummary[]; onDecided: 
               className="panel panel-pad face-card"
               aria-label={`顔 ${top?.label ?? ""}`}
             >
-              <FaceOnImage face={face} />
+              <FaceOnImage face={face} onOpen={() => setZoom(face)} />
               <div className="face-info">
+                <div className="face-closeup" aria-hidden="true">
+                  <FaceCrop face={face} />
+                </div>
                 <ol className="face-candidates" aria-label="候補">
                   {face.candidates.slice(0, 3).map((c, i) => (
                     <li key={`${c.label}-${i}`}>
@@ -295,6 +361,7 @@ function PersonTab({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<FaceReviewItem | null>(null);
 
   // 確かめていない顔のある人を、多い順に先に並べる
   const pendingOf = new Map(stats?.people.map((p) => [p.entityId, p.pending]) ?? []);
@@ -325,6 +392,7 @@ function PersonTab({
 
   return (
     <>
+      {zoom && <FaceZoom face={zoom} onClose={() => setZoom(null)} />}
       <p className="quiet">
         選んだ人が候補の 1
         位になっている顔を並べます。違う顔だけ印を外し、まとめて決めてください。外した顔は「違う」になります。
@@ -383,6 +451,13 @@ function PersonTab({
                       {percent(face.candidates[0]?.score ?? 0)}
                     </span>
                   </label>
+                  <button
+                    type="button"
+                    className="link-button face-tile-zoom"
+                    onClick={() => setZoom(face)}
+                  >
+                    拡大
+                  </button>
                 </li>
               );
             })}
@@ -464,6 +539,7 @@ function DecidedList({
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<FaceReviewItem | null>(null);
 
   if (first.status === "loading") return <p className="quiet">読み込んでいます</p>;
   if (first.status === "error") {
@@ -508,6 +584,7 @@ function DecidedList({
 
   return (
     <>
+      {zoom && <FaceZoom face={zoom} onClose={() => setZoom(null)} />}
       {failure && (
         <p className="error" role="alert">
           {failure}
@@ -525,8 +602,11 @@ function DecidedList({
               : `違う（候補は ${top?.label ?? "?"}）`;
           return (
             <li key={face.id} className="panel panel-pad face-card" aria-label={`判定 ${result}`}>
-              <FaceOnImage face={face} />
+              <FaceOnImage face={face} onOpen={() => setZoom(face)} />
               <div className="face-info">
+                <div className="face-closeup" aria-hidden="true">
+                  <FaceCrop face={face} />
+                </div>
                 <p className={face.state === "accepted" ? "face-result" : "face-result rejected"}>
                   {face.state === "accepted" ? "この人: " : ""}
                   {result}
