@@ -1,7 +1,8 @@
 // 番組告知の下書きから、作品と回を規則で決める（設計書 決定記録 0090）
 //
 // 番組告知の決まった形の投稿（決定記録 0073）は、下書きの記録（context）に出どころの名前（source_name）と
-// 回の題名（episode_title）を持つ。そこから作品と回の番号・配信日を読む。規則だけで読む（AI は使わない）。
+// 回の題名（episode_title）を持つ。送る側が回の規則を当ててよいと印（broadcast_episode: true）を付けた下書き
+// だけ、そこから作品と回の番号・配信日を読む。規則だけで読む（AI は使わない）。
 // 作品の名前はデータから受け取り、コードには書かない。
 //
 // 例（題名はすべて架空）:
@@ -54,11 +55,12 @@ export interface BroadcastHint extends EpisodeMarks {
 }
 
 /**
- * 下書きの記録から、番組告知の手がかりを読む。出どころの名前・回の題名が無いか、回の番号も配信日も
- * 読めなければ null
+ * 下書きの記録から、番組告知の手がかりを読む。回の規則の印（broadcast_episode: true）・出どころの名前・
+ * 回の題名が無いか、回の番号も配信日も読めなければ null
  */
 export function broadcastHint(draft: Pick<DraftInput, "context">): BroadcastHint | null {
   const context = draft.context ?? {};
+  if (context["broadcast_episode"] !== true) return null;
   const sourceName = context["source_name"];
   const episodeTitle = context["episode_title"];
   if (typeof sourceName !== "string" || typeof episodeTitle !== "string") return null;

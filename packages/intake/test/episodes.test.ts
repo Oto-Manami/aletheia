@@ -24,7 +24,9 @@ describe("episodeMarks", () => {
 });
 
 describe("broadcastHint", () => {
-  const draft = (context: Record<string, unknown>): Pick<DraftInput, "context"> => ({ context });
+  const draft = (context: Record<string, unknown>): Pick<DraftInput, "context"> => ({
+    context: { broadcast_episode: true, ...context },
+  });
 
   it("出どころの名前・回の題名・番号か日付があれば読む", () => {
     expect(
@@ -41,6 +43,12 @@ describe("broadcastHint", () => {
     expect(broadcastHint(draft({ source_name: "見本番組", episode_title: "特別編" }))).toBeNull();
     expect(broadcastHint(draft({ episode_title: "#1" }))).toBeNull();
     expect(broadcastHint({})).toBeNull();
+  });
+
+  it("回の規則の印が無い下書きは読まない", () => {
+    expect(
+      broadcastHint({ context: { source_name: "見本番組", episode_title: "【26/7/6配信】#370" } }),
+    ).toBeNull();
   });
 });
 

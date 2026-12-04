@@ -36,7 +36,7 @@ async function setup(ctx: Ctx) {
   return { regular, more, guest };
 }
 
-const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: string) =>
+const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: string, rule = true) =>
   ctx.call("POST", "/intake", {
     channel_key: "mihon_stream",
     external_id: externalId,
@@ -53,6 +53,7 @@ const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: stri
         archive_kind: "番組告知",
         source_name: source,
         episode_title: episodeTitle,
+        ...(rule ? { broadcast_episode: true } : {}),
       },
     },
     apply_rules: true,
@@ -138,6 +139,16 @@ describe("番組告知の回（決定記録 0090）", () => {
       const { id: unknownId } = (await unknown.json()) as { id: string };
       expect(await linksOf(ctx, unknownId)).toEqual([]);
       expect(await episodesOf(ctx, s.regular)).toEqual([]);
+    }));
+
+  it("回の規則の印が無い下書き（ほかの入口）には何もしない", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const res = await create(ctx, "ep-370", "見本で会おう", "【26/7/6配信】#370", false);
+      expect(res.status).toBe(201);
+      const { id: intakeId } = (await res.json()) as { id: string };
+      expect(await episodesOf(ctx, s.regular)).toEqual([]);
+      expect(await linksOf(ctx, intakeId)).toEqual([]);
     }));
 
   it("出どころが配信サービスでも、回の題名に作品名があればその作品の回にする", () =>
