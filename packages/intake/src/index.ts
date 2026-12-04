@@ -37,6 +37,7 @@ export {
   episodeMarks,
   type EpisodeWork,
   matchBroadcastWork,
+  withBroadcastDate,
   withEpisodeLink,
 } from "./episodes.ts";
 export { type Draft, type DraftInput, draftSchema } from "./draft.ts";

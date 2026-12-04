@@ -83,6 +83,14 @@ const linksOf = async (ctx: Ctx, intakeId: string) =>
     }>("select draft from public.intake_items where id = $1", [intakeId])
   ).rows[0]!.draft.links.filter((l) => l.to_type === "event");
 
+const postOf = async (ctx: Ctx, intakeId: string) =>
+  (
+    await ctx.c.query<{ draft: { post: Record<string, unknown> } }>(
+      "select draft from public.intake_items where id = $1",
+      [intakeId],
+    )
+  ).rows[0]!.draft.post;
+
 describe("番組告知の回（決定記録 0090）", () => {
   it("レギュラーの作品の回が無ければ、作品名 #番号・配信日で作り、出演は付けずに紐付けの候補を足す", () =>
     withApi(async (ctx) => {
@@ -106,6 +114,10 @@ describe("番組告知の回（決定記録 0090）", () => {
       expect(await linksOf(ctx, intakeId)).toEqual([
         expect.objectContaining({ to_id: episode!.id, role: "about", origin: "rule" }),
       ]);
+      // 投稿の日付は配信日（承認の画面で入れなくてよい）
+      expect(await postOf(ctx, intakeId)).toEqual(
+        expect.objectContaining({ published_date: "2026-07-06", published_date_precision: "day" }),
+      );
       // 「まだまだ」の側の作品には作らない
       expect(await episodesOf(ctx, s.more)).toEqual([]);
     }));
@@ -138,6 +150,8 @@ describe("番組告知の回（決定記録 0090）", () => {
       expect(unknown.status).toBe(201);
       const { id: unknownId } = (await unknown.json()) as { id: string };
       expect(await linksOf(ctx, unknownId)).toEqual([]);
+      // 作品が決まらなくても、投稿の日付は配信日にする
+      expect((await postOf(ctx, unknownId))["published_date"]).toBe("2026-07-06");
       expect(await episodesOf(ctx, s.regular)).toEqual([]);
     }));
 
@@ -149,6 +163,7 @@ describe("番組告知の回（決定記録 0090）", () => {
       const { id: intakeId } = (await res.json()) as { id: string };
       expect(await episodesOf(ctx, s.regular)).toEqual([]);
       expect(await linksOf(ctx, intakeId)).toEqual([]);
+      expect(await postOf(ctx, intakeId)).not.toHaveProperty("published_date");
     }));
 
   it("出どころが配信サービスでも、回の題名に作品名があればその作品の回にする", () =>

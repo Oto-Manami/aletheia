@@ -102,6 +102,18 @@ export function matchBroadcastWork<W extends EpisodeWork>(
   return first.work;
 }
 
+/**
+ * 投稿の日付が空なら、回の題名の配信日（JST の暦日）を入れる。日付・日時が既にあれば変えない。
+ * 配信日が読めなければそのまま返す
+ */
+export function withBroadcastDate(draft: DraftInput, hint: Pick<EpisodeMarks, "date">): DraftInput {
+  if (hint.date === null || draft.post.published_date || draft.post.published_at) return draft;
+  return {
+    ...draft,
+    post: { ...draft.post, published_date: hint.date, published_date_precision: "day" },
+  };
+}
+
 /** 規則が付けた、番組告知の回への紐付けの根拠 */
 export const BROADCAST_EPISODE_RULE = "broadcast_episode";
 
