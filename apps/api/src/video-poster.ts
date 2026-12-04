@@ -19,6 +19,8 @@ export class FfmpegMissingError extends Error {
 export interface PosterOptions {
   /** ffmpeg のコマンド（既定は PATH の ffmpeg） */
   ffmpegPath?: string;
+  /** ffprobe のコマンド（既定は PATH の ffprobe） */
+  ffprobePath?: string;
   /** 1 回の切り出しを待つ時間 */
   timeoutMs?: number;
 }
@@ -62,4 +64,58 @@ export async function extractPoster(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** ファイルに入っている流れ（映像・音声）。曲のジャケットなどの添えた画像は映像に数えない */
+export interface StreamKinds {
+  video: boolean;
+  audio: boolean;
+}
+
+/**
+ * ffprobe で、映像・音声の流れがあるかを調べる。調べられないもの（ffprobe が無い・読めない形式）は null。
+ * 形式の名前（video/mp4 など）では映像の無い音声（m4a など）と動画を見分けられないので、中身で決める
+ */
+export async function probeStreams(
+  media: Uint8Array,
+  options: PosterOptions = {},
+): Promise<StreamKinds | null> {
+  const ffprobe = options.ffprobePath ?? "ffprobe";
+  const dir = await mkdtemp(join(tmpdir(), "aletheia-probe-"));
+  try {
+    const input = join(dir, "media");
+    await writeFile(input, media);
+    const { stdout } = await execFileAsync(
+      ffprobe,
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type:stream_disposition=attached_pic",
+        "-of",
+        "json",
+        input,
+      ],
+      { timeout: options.timeoutMs ?? 60_000, maxBuffer: 1024 * 1024 },
+    );
+    const parsed = JSON.parse(stdout) as {
+      streams?: { codec_type?: string; disposition?: { attached_pic?: number } }[];
+    };
+    const streams = parsed.streams ?? [];
+    return {
+      video: streams.some((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1),
+      audio: streams.some((s) => s.codec_type === "audio"),
+    };
+  } catch {
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** 映像の無い動画を音声にするときの形式（video/mp4 → audio/mp4 など） */
+export function audioMimeOf(mime: string | null | undefined): string {
+  const sub = /^video\/(.+)$/i.exec(mime ?? "")?.[1]?.toLowerCase();
+  if (!sub || sub === "quicktime" || sub === "x-m4v") return "audio/mp4";
+  return `audio/${sub}`;
 }

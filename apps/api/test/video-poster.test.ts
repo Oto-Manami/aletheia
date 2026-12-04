@@ -7,7 +7,7 @@ import { seed } from "@aletheia/db/testing/fixtures";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { StagedFile } from "../src/files.ts";
-import { extractPoster } from "../src/video-poster.ts";
+import { audioMimeOf, extractPoster, probeStreams } from "../src/video-poster.ts";
 import { addVideoPosters, nextStagingIndex } from "../src/video-poster-job.ts";
 import { type Ctx, withApi } from "./helpers.ts";
 
@@ -88,7 +88,7 @@ describe("動画の表紙の画像", () => {
           return Promise.resolve(poster);
         },
       });
-      expect(result).toEqual({ added: 1, failed: 0 });
+      expect(result).toEqual({ added: 1, failed: 0, audio: 0 });
       // 取得先の表紙の画像がある動画は読まない
       expect(read).toEqual([1]);
 
@@ -108,10 +108,7 @@ describe("動画の表紙の画像", () => {
       // もう一度回しても、何もしない
       expect(
         await addVideoPosters(ctx.db, ctx.files, { extract: () => Promise.resolve(poster) }),
-      ).toEqual({
-        added: 0,
-        failed: 0,
-      });
+      ).toEqual({ added: 0, failed: 0, audio: 0 });
 
       // 承認すると、表紙の画像は動画の素材の preview として残る
       expect((await ctx.call("POST", `/intake/${id}/approve`, {})).status).toBe(200);
@@ -142,14 +139,78 @@ describe("動画の表紙の画像", () => {
       expect(await addVideoPosters(ctx.db, ctx.files, { skip, extract })).toEqual({
         added: 0,
         failed: 1,
+        audio: 0,
       });
       expect(await addVideoPosters(ctx.db, ctx.files, { skip, extract })).toEqual({
         added: 0,
         failed: 0,
+        audio: 0,
       });
       expect(calls).toBe(1);
       expect((await itemOf(ctx, id)).staged_files).toHaveLength(1);
     }));
+});
+
+describe("映像の無い動画は音声に直す", () => {
+  it("中身に映像が無ければ、表紙を作らず、素材の種類と形式・仮置きのファイルの形式を音声にする", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const voice = await stage(ctx, new Uint8Array([7, 7, 7]), 1, "talk.m4a", "video/mp4");
+      const clip = await stage(ctx, new Uint8Array([8, 8, 8]), 2, "clip.mp4", "video/mp4");
+      const id = await intakeWith(
+        ctx,
+        d,
+        [voice, clip],
+        [
+          { ref: "a1", media_type: "video", sha256: voice.sha256, mime_type: "video/mp4" },
+          { ref: "a2", media_type: "video", sha256: clip.sha256, mime_type: "video/mp4" },
+        ],
+      );
+      const poster = await jpeg();
+      const extracted: number[] = [];
+      const result = await addVideoPosters(ctx.db, ctx.files, {
+        probe: (bytes) =>
+          Promise.resolve(
+            bytes[0] === 7 ? { video: false, audio: true } : { video: true, audio: true },
+          ),
+        extract: (bytes) => {
+          extracted.push(bytes[0]!);
+          return Promise.resolve(poster);
+        },
+      });
+      expect(result).toEqual({ added: 1, failed: 0, audio: 1 });
+      // 音声には表紙を作らない
+      expect(extracted).toEqual([8]);
+      const { rows } = await ctx.c.query<{
+        draft: { assets: Record<string, unknown>[] };
+        staged_files: StagedFile[];
+      }>("select draft, staged_files from public.intake_items where id = $1", [id]);
+      expect(rows[0]!.draft.assets[0]).toMatchObject({
+        media_type: "audio",
+        mime_type: "audio/mp4",
+      });
+      expect(rows[0]!.draft.assets[0]!["attributes"]).toBeUndefined();
+      expect(rows[0]!.draft.assets[1]).toMatchObject({ media_type: "video" });
+      expect(rows[0]!.staged_files.map((f) => f.content_type)).toEqual([
+        "audio/mp4",
+        "video/mp4",
+        "image/jpeg",
+      ]);
+      // もう一度回しても、何もしない
+      expect(
+        await addVideoPosters(ctx.db, ctx.files, {
+          probe: () => Promise.resolve({ video: false, audio: true }),
+          extract: () => Promise.resolve(poster),
+        }),
+      ).toEqual({ added: 0, failed: 0, audio: 0 });
+    }));
+
+  it("形式の名前を音声に直す", () => {
+    expect(audioMimeOf("video/mp4")).toBe("audio/mp4");
+    expect(audioMimeOf("video/quicktime")).toBe("audio/mp4");
+    expect(audioMimeOf("video/webm")).toBe("audio/webm");
+    expect(audioMimeOf(null)).toBe("audio/mp4");
+  });
 });
 
 describe("仮置きの番号", () => {
@@ -197,6 +258,67 @@ describe.skipIf(!hasFfmpeg)("ffmpeg での切り出し", () => {
         expect(meta).toMatchObject({ format: "jpeg", width: 320, height: 240 });
       }
       expect(await extractPoster(new Uint8Array([1, 2, 3]))).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ffprobe で映像・音声を見分ける。曲のジャケットは映像に数えない。読めなければ null", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "probe-test-"));
+    try {
+      const run = (args: string[], name: string) => {
+        const out = join(dir, name);
+        execFileSync("ffmpeg", ["-v", "error", ...args, out]);
+        return new Uint8Array(readFileSync(out));
+      };
+      const sine = ["-f", "lavfi", "-i", "sine=frequency=440:duration=1"];
+      const video = ["-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1"];
+      // m4a（mp4 の入れ物の音声だけのもの）
+      expect(await probeStreams(run([...sine, "-c:a", "aac", "-f", "mp4"], "voice.m4a"))).toEqual({
+        video: false,
+        audio: true,
+      });
+      expect(
+        await probeStreams(
+          run([...video, ...sine, "-pix_fmt", "yuv420p", "-shortest"], "both.mp4"),
+        ),
+      ).toEqual({ video: true, audio: true });
+      // ジャケット付きの mp3
+      const cover = join(dir, "cover.png");
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:s=64x64",
+        "-frames:v",
+        "1",
+        cover,
+      ]);
+      expect(
+        await probeStreams(
+          run(
+            [
+              ...sine,
+              "-i",
+              cover,
+              "-map",
+              "0:a",
+              "-map",
+              "1:v",
+              "-c:a",
+              "libmp3lame",
+              "-c:v",
+              "png",
+              "-disposition:v",
+              "attached_pic",
+            ],
+            "song.mp3",
+          ),
+        ),
+      ).toEqual({ video: false, audio: true });
+      expect(await probeStreams(new Uint8Array([1, 2, 3]))).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

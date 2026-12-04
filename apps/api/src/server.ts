@@ -46,7 +46,9 @@ const app = createApp(
 if (config.IMAGE_HASH_JOB === "on") startImageHashJob(db, files);
 // 表紙の画像の無い動画に、動画から切り出した表紙の画像を付ける（設計書 決定記録 0057）
 if (config.VIDEO_POSTER_JOB === "on") {
-  startVideoPosterJob(db, files, { poster: { ffmpegPath: config.FFMPEG_PATH } });
+  startVideoPosterJob(db, files, {
+    poster: { ffmpegPath: config.FFMPEG_PATH, ffprobePath: config.FFPROBE_PATH },
+  });
 }
 // どの下書きにも紐付いていない仮置きのファイルを、1 日 1 回ごみ箱に移す（Issue #71）
 if (config.STAGING_CLEANUP_JOB === "on") {
