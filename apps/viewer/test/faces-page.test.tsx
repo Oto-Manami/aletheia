@@ -141,6 +141,23 @@ describe("顔認識の画面", () => {
     expect(await card(hanako!.label)).toBeTruthy();
   });
 
+  it("画像を押すと拡大して見られ、閉じられる", async () => {
+    const user = userEvent.setup();
+    const source = open("/faces");
+    const first = source.faces[0]!.candidates[0]!;
+    const card = await screen.findByRole("listitem", { name: `顔 ${first.label}` });
+    await user.click(within(card).getByRole("button", { name: "拡大する" }));
+    const dialog = await screen.findByRole("dialog", { name: "拡大した画像" });
+    expect(within(dialog).getByText(new RegExp(first.label))).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Esc でも閉じる
+    await user.click(within(card).getByRole("button", { name: "拡大する" }));
+    await screen.findByRole("dialog", { name: "拡大した画像" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("閲覧者には使えない", async () => {
     open("/faces", { ...worker, canWork: false });
     expect(await screen.findByText("顔認識の画面は、作業者と運営者が使えます。")).toBeTruthy();
