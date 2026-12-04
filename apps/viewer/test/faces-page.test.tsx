@@ -95,6 +95,52 @@ describe("顔認識の画面", () => {
     });
   });
 
+  it("判定済みのタブで、決めた結果と決めた人を見られ、取り消すと確かめる顔に戻る", async () => {
+    const user = userEvent.setup();
+    const source = open("/faces");
+    const [hanako, sakura] = source.faces.map((f) => f.candidates[0]!);
+    const card = (label: string) => screen.findByRole("listitem", { name: `顔 ${label}` });
+
+    await user.click(
+      within(await card(hanako!.label)).getByRole("button", { name: `この人（${hanako!.label}）` }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: `顔 ${hanako!.label}` })).toBeNull(),
+    );
+    await user.click(within(await card(sakura!.label)).getByRole("button", { name: "違う" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: `顔 ${sakura!.label}` })).toBeNull(),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "判定済み" }));
+    const list = await screen.findByRole("list", { name: "判定済みの顔" });
+    const accepted = within(list).getByRole("listitem", { name: `判定 ${hanako!.label}` });
+    expect(within(accepted).getByText(/デモの運営者/)).toBeTruthy();
+    expect(
+      within(list).getByRole("listitem", { name: `判定 違う（候補は ${sakura!.label}）` }),
+    ).toBeTruthy();
+
+    // 結果で絞る
+    await user.selectOptions(screen.getByRole("combobox", { name: "結果" }), "rejected");
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: `判定 ${hanako!.label}` })).toBeNull(),
+    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "結果" }), "");
+
+    await user.click(
+      within(await screen.findByRole("listitem", { name: `判定 ${hanako!.label}` })).getByRole(
+        "button",
+        { name: "取り消す" },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: `判定 ${hanako!.label}` })).toBeNull(),
+    );
+    expect(source.faces.some((f) => f.candidates[0]!.label === hanako!.label)).toBe(true);
+    await user.click(screen.getByRole("tab", { name: "確かめる" }));
+    expect(await card(hanako!.label)).toBeTruthy();
+  });
+
   it("閲覧者には使えない", async () => {
     open("/faces", { ...worker, canWork: false });
     expect(await screen.findByText("顔認識の画面は、作業者と運営者が使えます。")).toBeTruthy();

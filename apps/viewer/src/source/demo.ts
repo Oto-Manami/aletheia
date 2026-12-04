@@ -50,6 +50,7 @@ import {
   type IntakeKindCount,
   type ImageSimilarity,
   type DuplicatePair,
+  type FaceDecidedItem,
   type FaceDecision,
   type FaceReviewItem,
   type FaceStats,
@@ -262,7 +263,8 @@ export class DemoSource implements ArchiveSource {
 
   /** 見本の顔認識の候補（架空。テストでは入れ替えられる。決定記録 0087） */
   faces: FaceReviewItem[] = this.sampleFaces();
-  private faceResults: { top: string | null; chosen: string | null }[] = [];
+  /** 判定済みの顔（新しい順） */
+  facesDecided: FaceDecidedItem[] = [];
 
   private sampleFaces(): FaceReviewItem[] {
     const [hanako, sakura, yui] = [PEOPLE.hanako, PEOPLE.sakura, PEOPLE.yui].map((id) => ({
@@ -336,10 +338,16 @@ export class DemoSource implements ArchiveSource {
         continue;
       }
       const top = face.candidates[0]?.entityId ?? null;
+      const chosen = item.decision === "accept" ? (item.entityId ?? top) : null;
       this.faces = this.faces.filter((f) => f.id !== item.id);
-      this.faceResults.push({
-        top,
-        chosen: item.decision === "accept" ? (item.entityId ?? top) : null,
+      this.facesDecided.unshift({
+        ...face,
+        state: item.decision === "accept" ? "accepted" : "rejected",
+        chosen: chosen
+          ? { entityId: chosen, name: REFS.find((r) => r.id === chosen)?.label ?? chosen }
+          : null,
+        reviewedAt: new Date(Date.now() + decided).toISOString(),
+        reviewedByName: "デモの運営者",
       });
       decided++;
     }
@@ -349,9 +357,12 @@ export class DemoSource implements ArchiveSource {
   async faceStats(): Promise<FaceStats> {
     await this.delay();
     const name = (id: string) => REFS.find((r) => r.id === id)?.label ?? id;
-    const tops = [
+    const tops: { top: string | null; chosen: string | null | undefined }[] = [
       ...this.faces.map((f) => ({ top: f.candidates[0]?.entityId ?? null, chosen: undefined })),
-      ...this.faceResults,
+      ...this.facesDecided.map((f) => ({
+        top: f.candidates[0]?.entityId ?? null,
+        chosen: f.chosen?.entityId ?? null,
+      })),
     ];
     const people = new Map<string, FaceStats["people"][number]>();
     const confusions = new Map<string, FaceStats["confusions"][number]>();
@@ -385,6 +396,41 @@ export class DemoSource implements ArchiveSource {
       people: [...people.values()],
       confusions: [...confusions.values()].sort((a, b) => b.count - a.count),
     };
+  }
+
+  async listFaceDecided(filter: {
+    entityId?: string;
+    state?: "accepted" | "rejected";
+    before?: string;
+  }): Promise<FaceDecidedItem[]> {
+    await this.delay();
+    return structuredClone(
+      this.facesDecided.filter(
+        (f) =>
+          (!filter.state || f.state === filter.state) &&
+          (!filter.entityId ||
+            f.chosen?.entityId === filter.entityId ||
+            f.candidates[0]?.entityId === filter.entityId) &&
+          (!filter.before || (f.reviewedAt ?? "") < filter.before),
+      ),
+    );
+  }
+
+  async undoFace(id: string): Promise<void> {
+    await this.delay();
+    const face = this.facesDecided.find((f) => f.id === id);
+    if (!face) throw new Error("まだ確かめていない顔です");
+    this.facesDecided = this.facesDecided.filter((f) => f.id !== id);
+    this.faces.unshift({
+      id: face.id,
+      model: face.model,
+      bbox: face.bbox,
+      width: face.width,
+      height: face.height,
+      candidates: face.candidates,
+      assets: face.assets,
+      tagged: face.tagged,
+    });
   }
 
   async decideDuplicate(id: string): Promise<void> {

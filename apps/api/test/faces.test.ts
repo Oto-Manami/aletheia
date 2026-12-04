@@ -277,6 +277,126 @@ describe("顔認識の候補", () => {
     });
   });
 
+  it("判定済みの顔を、誰がいつ決めたかと一緒に見られ、取り消すと紐付けも消える", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const asset = await imageAsset(ctx, d, SHA_A, 1);
+      // 人が前から付けていた紐付けは、取り消しても消えない
+      await insert(ctx.c, "public.links", {
+        from_type: "asset",
+        from_id: asset,
+        to_type: "entity",
+        to_id: d.unclassified,
+        role: "appears",
+        classification: "public",
+      });
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [
+              face([["試験 花子", 0.62]]),
+              face([["試験 次郎", 0.5]], [200, 20, 300, 140]),
+              face([["未設定 四郎", 0.45]], [400, 20, 500, 140]),
+            ],
+          },
+        ],
+      });
+      const { items } = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const byTop = (label: string) => items.find((i) => i.candidates[0]!.label === label)!;
+      const worker = await tokenFor(
+        await discordUser(ctx.c, "44444444-4444-4444-8444-444444444444", "worker"),
+      );
+      await json(
+        await ctx.call(
+          "POST",
+          "/faces/decide",
+          {
+            items: [
+              { id: byTop("試験 花子").id, decision: "accept" },
+              { id: byTop("試験 次郎").id, decision: "reject" },
+              { id: byTop("未設定 四郎").id, decision: "accept" },
+            ],
+          },
+          worker,
+        ),
+      );
+
+      interface Decided {
+        id: string;
+        state: string;
+        chosen: { entity_id: string; name: string } | null;
+        reviewed_at: string;
+        candidates: { label: string }[];
+      }
+      const all = await json<{ items: Decided[] }>(
+        await ctx.call("GET", "/faces/decided", undefined, worker),
+      );
+      expect(all.items).toHaveLength(3);
+      const hanako = all.items.find((i) => i.candidates[0]!.label === "試験 花子")!;
+      expect(hanako.state).toBe("accepted");
+      expect(hanako.chosen).toEqual({ entity_id: d.person, name: "試験 花子" });
+      expect(typeof hanako.reviewed_at).toBe("string");
+
+      const rejected = await json<{ items: Decided[] }>(
+        await ctx.call("GET", "/faces/decided?state=rejected", undefined, worker),
+      );
+      expect(rejected.items.map((i) => i.candidates[0]!.label)).toEqual(["試験 次郎"]);
+      const onlyHanako = await json<{ items: Decided[] }>(
+        await ctx.call("GET", `/faces/decided?entity_id=${d.person}`, undefined, worker),
+      );
+      expect(onlyHanako.items.map((i) => i.id)).toEqual([hanako.id]);
+
+      // 採用・却下・人が前から付けていた人の採用を、それぞれ取り消す
+      for (const label of ["試験 花子", "試験 次郎", "未設定 四郎"]) {
+        await json(await ctx.call("POST", `/faces/${byTop(label).id}/undo`, undefined, worker));
+      }
+      expect(await appearsLinks(ctx, asset)).toEqual([
+        expect.objectContaining({
+          to_id: d.unclassified,
+          origin: "human",
+          review_state: "accepted",
+        }),
+      ]);
+      const back = await json<{ total_pending: number }>(await ctx.call("GET", "/faces/review"));
+      expect(back.total_pending).toBe(3);
+      expect(
+        (await ctx.call("POST", `/faces/${byTop("試験 花子").id}/undo`, undefined, worker)).status,
+      ).toBe(400);
+    });
+  });
+
+  it("却下した提案を別の顔で採用に直したときも、取り消せば消える", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const asset = await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [face([["試験 次郎", 0.4]]), face([["試験 次郎", 0.7]], [200, 20, 300, 140])],
+          },
+        ],
+      });
+      const { items } = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const low = items.find((i) => i.candidates[0]!.score === 0.4)!;
+      const high = items.find((i) => i.candidates[0]!.score === 0.7)!;
+      await json(
+        await ctx.call("POST", "/faces/decide", { items: [{ id: low.id, decision: "reject" }] }),
+      );
+      await json(
+        await ctx.call("POST", "/faces/decide", { items: [{ id: high.id, decision: "accept" }] }),
+      );
+      expect(await appearsLinks(ctx, asset)).toEqual([
+        { to_id: d.otherMember, origin: "ai", confidence: "0.700", review_state: "accepted" },
+      ]);
+      await json(await ctx.call("POST", `/faces/${high.id}/undo`));
+      expect(await appearsLinks(ctx, asset)).toEqual([]);
+    });
+  });
+
   it("閲覧者は見られず、作業者はワーカーの書き込みができない", async () => {
     await withApi(async (ctx) => {
       await seed(ctx.c);
@@ -288,6 +408,7 @@ describe("顔認識の候補", () => {
       );
       expect((await ctx.call("GET", "/faces/review", undefined, viewer)).status).toBe(403);
       expect((await ctx.call("GET", "/faces/stats", undefined, viewer)).status).toBe(403);
+      expect((await ctx.call("GET", "/faces/decided", undefined, viewer)).status).toBe(403);
       expect(
         (
           await ctx.call(

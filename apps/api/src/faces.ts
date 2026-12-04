@@ -7,6 +7,8 @@
 // | GET      | /faces/review       | 確かめていない顔（作業者・運営者。?entity_id= でその人が候補の顔だけ）   |
 // | POST     | /faces/decide       | 顔ごとに「この人」（accept）・「違う」（reject）を決める（作業者・運営者） |
 // | GET      | /faces/stats        | 人ごとの確かめた結果と、取り違えた組（作業者・運営者）                   |
+// | GET      | /faces/decided      | 判定済みの顔（確かめた新しい順。誰が・いつ。作業者・運営者）             |
+// | POST     | /faces/:id/undo     | 判定を取り消し、確かめていない顔に戻す（作業者・運営者）                 |
 //
 // - 画像はファイルの中身（SHA-256）で指す。ワーカーはサーバーのファイルの控えから同じ中身の画像を読む
 // - 顔の特徴量は受け取らない・持たない。候補の人は名前（label）で受け取り、人物に引き当てる
@@ -113,6 +115,81 @@ function parseCandidates(value: unknown): Candidate[] {
 
 function badRequest(message: string): never {
   throw new HTTPException(400, { message });
+}
+
+const FACE_COLUMNS = [
+  "f.id",
+  "f.image_sha256",
+  "f.model",
+  "f.face_index",
+  "f.bbox_left",
+  "f.bbox_top",
+  "f.bbox_right",
+  "f.bbox_bottom",
+  "f.image_width",
+  "f.image_height",
+  "f.candidates",
+] as const;
+
+interface FaceRow {
+  id: string;
+  image_sha256: string;
+  model: string;
+  face_index: number;
+  bbox_left: number | null;
+  bbox_top: number | null;
+  bbox_right: number | null;
+  bbox_bottom: number | null;
+  image_width: number | null;
+  image_height: number | null;
+  candidates: unknown;
+}
+
+/** 顔に、同じ中身の素材と、その画像に既に付いている「写っている人」を添える */
+async function describeFaces(db: Database, faces: FaceRow[]) {
+  const shas = [...new Set(faces.map((f) => f.image_sha256))];
+  const assets = shas.length
+    ? await db
+        .selectFrom("assets as a")
+        .leftJoin("posts as p", "p.id", "a.post_id")
+        .select([
+          "a.id",
+          "a.sha256",
+          "a.post_id",
+          sql<string | null>`public.display_title(p)`.as("post_title"),
+        ])
+        .where("a.sha256", "in", shas)
+        .execute()
+    : [];
+  const assetIds = assets.map((a) => a.id);
+  const tagged = assetIds.length
+    ? await db
+        .selectFrom("links")
+        .select(["from_id", "to_id"])
+        .where("from_type", "=", "asset")
+        .where("from_id", "in", assetIds)
+        .where("to_type", "=", "entity")
+        .where("role", "=", "appears")
+        .where("review_state", "=", "accepted")
+        .execute()
+    : [];
+  return faces.map((f) => {
+    const mine = assets.filter((a) => a.sha256 === f.image_sha256);
+    const ids = new Set(mine.map((a) => a.id));
+    return {
+      id: f.id,
+      sha256: f.image_sha256,
+      model: f.model,
+      face_index: f.face_index,
+      bbox: [f.bbox_left, f.bbox_top, f.bbox_right, f.bbox_bottom],
+      width: f.image_width,
+      height: f.image_height,
+      candidates: parseCandidates(f.candidates),
+      assets: mine.map((a) => ({ id: a.id, post_id: a.post_id, post_title: a.post_title })),
+      // その画像に既に付いている「写っている人」
+      tagged: [...new Set(tagged.filter((t) => ids.has(t.from_id)).map((t) => t.to_id))],
+    };
+  });
 }
 
 export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
@@ -233,19 +310,7 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 60) || 60, 1), 200);
     let q = db
       .selectFrom("face_detections as f")
-      .select([
-        "f.id",
-        "f.image_sha256",
-        "f.model",
-        "f.face_index",
-        "f.bbox_left",
-        "f.bbox_top",
-        "f.bbox_right",
-        "f.bbox_bottom",
-        "f.image_width",
-        "f.image_height",
-        "f.candidates",
-      ])
+      .select(FACE_COLUMNS)
       .where("f.state", "=", "pending")
       // 保存済みの素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087）
       .where((eb) =>
@@ -261,59 +326,105 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     }
     const faces = await q.orderBy("f.created_at", "desc").orderBy("f.id").limit(limit).execute();
 
-    const shas = [...new Set(faces.map((f) => f.image_sha256))];
-    const assets = shas.length
-      ? await db
-          .selectFrom("assets as a")
-          .leftJoin("posts as p", "p.id", "a.post_id")
-          .select([
-            "a.id",
-            "a.sha256",
-            "a.post_id",
-            sql<string | null>`public.display_title(p)`.as("post_title"),
-          ])
-          .where("a.sha256", "in", shas)
-          .execute()
-      : [];
-    const assetIds = assets.map((a) => a.id);
-    const tagged = assetIds.length
-      ? await db
-          .selectFrom("links")
-          .select(["from_id", "to_id"])
-          .where("from_type", "=", "asset")
-          .where("from_id", "in", assetIds)
-          .where("to_type", "=", "entity")
-          .where("role", "=", "appears")
-          .where("review_state", "=", "accepted")
-          .execute()
-      : [];
-
     const { count } = await db
       .selectFrom("face_detections")
       .select((eb) => eb.fn.countAll<string>().as("count"))
       .where("state", "=", "pending")
       .executeTakeFirstOrThrow();
 
+    return c.json({ total_pending: Number(count), items: await describeFaces(db, faces) });
+  });
+
+  /**
+   * 判定済みの顔（確かめた新しい順）。?entity_id= でその人に決めた顔・その人が候補の 1 位だった顔、
+   * ?state=accepted|rejected で絞る。?before= に前の頁の最後の reviewed_at を渡すと続き
+   */
+  app.get("/faces/decided", async (c) => {
+    assertWorker(c.get("actor"));
+    const entity = c.req.query("entity_id");
+    const entityId = entity ? z.uuid().safeParse(entity) : null;
+    if (entityId && !entityId.success) badRequest("entity_id が正しくありません");
+    const state = c.req.query("state");
+    if (state && state !== "accepted" && state !== "rejected") {
+      badRequest("state は accepted か rejected です");
+    }
+    const before = c.req.query("before");
+    const beforeAt = before ? z.iso.datetime({ offset: true }).safeParse(before) : null;
+    if (beforeAt && !beforeAt.success) badRequest("before が正しくありません");
+    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 60) || 60, 1), 200);
+    let q = db
+      .selectFrom("face_detections as f")
+      .leftJoin("entities as e", "e.id", "f.chosen_entity_id")
+      .select([
+        ...FACE_COLUMNS,
+        "f.state",
+        "f.chosen_entity_id",
+        "e.canonical_name as chosen_name",
+        "f.reviewed_at",
+        sql<string | null>`(
+          select p.display_name from app.user_profiles p
+          join auth.identities a on a.provider = 'discord' and a.provider_id = p.discord_user_id
+          where a.user_id = f.reviewed_by
+          limit 1
+        )`.as("reviewed_by_name"),
+      ])
+      .where("f.state", "in", state ? [state] : ["accepted", "rejected"]);
+    if (entityId?.success) {
+      q = q.where((eb) =>
+        eb.or([
+          eb("f.chosen_entity_id", "=", entityId.data),
+          sql<boolean>`f.candidates -> 0 ->> 'entity_id' = ${entityId.data}`,
+        ]),
+      );
+    }
+    if (beforeAt?.success) q = q.where("f.reviewed_at", "<", new Date(beforeAt.data));
+    const faces = await q.orderBy("f.reviewed_at", "desc").orderBy("f.id").limit(limit).execute();
+    const described = await describeFaces(db, faces);
     return c.json({
-      total_pending: Number(count),
-      items: faces.map((f) => {
-        const mine = assets.filter((a) => a.sha256 === f.image_sha256);
-        const ids = new Set(mine.map((a) => a.id));
-        return {
-          id: f.id,
-          sha256: f.image_sha256,
-          model: f.model,
-          face_index: f.face_index,
-          bbox: [f.bbox_left, f.bbox_top, f.bbox_right, f.bbox_bottom],
-          width: f.image_width,
-          height: f.image_height,
-          candidates: parseCandidates(f.candidates),
-          assets: mine.map((a) => ({ id: a.id, post_id: a.post_id, post_title: a.post_title })),
-          // その画像に既に付いている「写っている人」
-          tagged: [...new Set(tagged.filter((t) => ids.has(t.from_id)).map((t) => t.to_id))],
-        };
-      }),
+      items: faces.map((f, i) => ({
+        ...described[i],
+        state: f.state,
+        chosen: f.chosen_entity_id ? { entity_id: f.chosen_entity_id, name: f.chosen_name } : null,
+        reviewed_at: f.reviewed_at,
+        reviewed_by_name: f.reviewed_by_name,
+      })),
     });
+  });
+
+  /** 判定を取り消し、まだ確かめていない顔に戻す。その判定で作った紐付け（採用・却下した提案）も消す */
+  app.post("/faces/:id/undo", async (c) => {
+    const actor = c.get("actor");
+    assertWorker(actor);
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) badRequest("id が正しくありません");
+    const done = await inTransaction(db, userIdOf(actor), async (trx) => {
+      const face = await trx
+        .selectFrom("face_detections")
+        .select(["id", "image_sha256", "state"])
+        .where("id", "=", id.data)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!face) throw new HTTPException(404, { message: "見つかりません" });
+      if (face.state !== "accepted" && face.state !== "rejected") return false;
+      await trx
+        .deleteFrom("links")
+        .where("from_type", "=", "asset")
+        .where("role", "=", "appears")
+        .where("to_type", "=", "entity")
+        .where(sql<boolean>`evidence ->> 'face_detection_id' = ${face.id}`)
+        .where("from_id", "in", (eb) =>
+          eb.selectFrom("assets").select("id").where("sha256", "=", face.image_sha256),
+        )
+        .execute();
+      await trx
+        .updateTable("face_detections")
+        .set({ state: "pending", chosen_entity_id: null, reviewed_by: null, reviewed_at: null })
+        .where("id", "=", face.id)
+        .execute();
+      return true;
+    });
+    if (!done) badRequest("まだ確かめていない顔です");
+    return c.json({ ok: true });
   });
 
   /** 顔ごとに決める。採用・却下は紐付け（appears）に残す */
@@ -391,11 +502,15 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
                     oc
                       .columns(["from_type", "from_id", "to_type", "to_id", "role"])
                       // 前に却下した提案なら、採用に直す。人が付けたものはそのまま
-                      .doUpdateSet({
+                      .doUpdateSet((eb) => ({
                         review_state: "accepted",
                         reviewed_by: userId,
                         reviewed_at: new Date(),
-                      })
+                        // 取り消したときに消せるよう、この判定の根拠に置き換える
+                        evidence: eb.ref("excluded.evidence"),
+                        origin: eb.ref("excluded.origin"),
+                        confidence: eb.ref("excluded.confidence"),
+                      }))
                       .where("links.review_state", "=", "rejected"),
                   )
                 : insert.onConflict((oc) =>

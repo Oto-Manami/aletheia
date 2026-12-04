@@ -107,6 +107,16 @@ export interface FaceReviewItem {
   tagged: string[];
 }
 
+/** 判定済みの顔（決定記録 0087） */
+export interface FaceDecidedItem extends FaceReviewItem {
+  state: "accepted" | "rejected";
+  /** 決めた人（「違う」なら null） */
+  chosen: { entityId: string; name: string } | null;
+  reviewedAt: string | null;
+  /** 決めた人の表示名（鍵で決めたものなどは null） */
+  reviewedByName: string | null;
+}
+
 export interface FaceDecision {
   id: string;
   decision: "accept" | "reject";
@@ -1147,6 +1157,14 @@ export interface ArchiveSource {
   decideFaces?(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }>;
   /** 人ごとの確かめた結果と、取り違えた組 */
   faceStats?(): Promise<FaceStats>;
+  /** 判定済みの顔（確かめた新しい順）。before に前の頁の最後の reviewedAt を渡すと続き */
+  listFaceDecided?(filter: {
+    entityId?: string;
+    state?: "accepted" | "rejected";
+    before?: string;
+  }): Promise<FaceDecidedItem[]>;
+  /** 判定を取り消し、確かめていない顔に戻す */
+  undoFace?(id: string): Promise<void>;
   /** 曲ごとの参加を付ける・外す（null は未確認に戻す） */
   setItemParticipation?(itemId: string, entityId: string, status: ItemParticipation): Promise<void>;
   /** 楽曲リスト（設計書 決定記録 0059） */
