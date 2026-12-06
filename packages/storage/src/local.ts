@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { FileStore, FolderPath, StoredFile } from "./types.ts";
 
@@ -24,6 +24,36 @@ export class LocalFileStore implements FileStore {
     const full = this.pathOf(key);
     await mkdir(dirname(full), { recursive: true });
     await writeFile(full, bytes, { flag: "wx" });
+    return { key };
+  }
+
+  /** 大きいファイルを、読みながら書く（設計書 決定記録 0091） */
+  async putStream(
+    folder: FolderPath,
+    name: string,
+    chunks: AsyncIterable<Uint8Array>,
+    size: number,
+  ): Promise<StoredFile> {
+    const key = join(...folder, name)
+      .split(sep)
+      .join("/");
+    const full = this.pathOf(key);
+    await mkdir(dirname(full), { recursive: true });
+    const out = await open(full, "wx");
+    let total = 0;
+    try {
+      for await (const chunk of chunks) {
+        total += chunk.byteLength;
+        if (total > size) throw new Error("ファイルが、伝えられた大きさより大きいです");
+        await out.write(chunk);
+      }
+      if (total !== size) throw new Error("ファイルが、伝えられた大きさより小さいです");
+      await out.close();
+    } catch (e) {
+      await out.close().catch(() => undefined);
+      await rm(full, { force: true });
+      throw e;
+    }
     return { key };
   }
 
