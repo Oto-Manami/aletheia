@@ -37,6 +37,7 @@ describe("broadcastHint", () => {
       episodeTitle: "【26/7/6配信】#370",
       number: 370,
       date: "2026-07-06",
+      role: "about",
     });
   });
 
@@ -44,6 +45,18 @@ describe("broadcastHint", () => {
     expect(broadcastHint(draft({ source_name: "見本番組", episode_title: "特別編" }))).toBeNull();
     expect(broadcastHint(draft({ episode_title: "#1" }))).toBeNull();
     expect(broadcastHint({})).toBeNull();
+  });
+
+  it("episode_role が part_of なら回の本体として紐付ける（本編の動画。決定記録 0091）", () => {
+    expect(
+      broadcastHint(
+        draft({ source_name: "見本番組", episode_title: "#1", episode_role: "part_of" }),
+      )?.role,
+    ).toBe("part_of");
+    expect(
+      broadcastHint(draft({ source_name: "見本番組", episode_title: "#1", episode_role: "x" }))
+        ?.role,
+    ).toBe("about");
   });
 
   it("回の規則の印が無い下書きは読まない", () => {
@@ -114,6 +127,10 @@ describe("withEpisodeLink", () => {
         evidence: { rule: BROADCAST_EPISODE_RULE, number: 1 },
       },
     ]);
+  });
+
+  it("役割を渡せば、その役割で足す", () => {
+    expect(withEpisodeLink(base, eventId, {}, "part_of").links?.[0]?.role).toBe("part_of");
   });
 
   it("同じ回への紐付けがあれば足さない", () => {

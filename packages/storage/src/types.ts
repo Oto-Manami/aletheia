@@ -21,6 +21,17 @@ export interface FileStore {
     bytes: Uint8Array,
     contentType: string,
   ): Promise<StoredFile>;
+  /**
+   * 大きいファイル（数 GB の動画など）を、メモリに丸ごと載せずに置く。chunks を読みながら送る。
+   * 合わせた大きさが size と違えば失敗する。無い保存先は putFromStream が丸ごと読んで put する（設計書 決定記録 0091）
+   */
+  putStream?(
+    folder: FolderPath,
+    name: string,
+    chunks: AsyncIterable<Uint8Array>,
+    size: number,
+    contentType: string,
+  ): Promise<StoredFile>;
   /** ファイルを別の場所・名前に移す（中身は変えない）。移した後の ID を返す（保存先によっては変わる） */
   move(key: string, folder: FolderPath, name: string): Promise<StoredFile>;
   /** ファイルの中身を読む（完全性の照合に使う） */

@@ -5,7 +5,9 @@ import {
   formatDate,
   formatInstant,
   formatPublished,
+  MAX_PREVIEW_BYTES,
   pageLabel,
+  tooLargeToPreview,
 } from "../src/format.ts";
 
 describe("表示の書式", () => {
@@ -47,5 +49,13 @@ describe("表示の書式", () => {
     expect(pageLabel({ page_label: "表紙", page_from: 1 })).toBe("表紙");
     expect(pageLabel({})).toBeNull();
     expect(clipLabel({ clip_from: 312, clip_to: 498 })).toBe("5:12–8:18");
+  });
+});
+
+describe("承認の画面で再生する大きさ（決定記録 0091）", () => {
+  it("上限を超える動画・音声は再生しない。大きさが分からなければ再生してみる", () => {
+    expect(tooLargeToPreview(MAX_PREVIEW_BYTES)).toBe(false);
+    expect(tooLargeToPreview(MAX_PREVIEW_BYTES + 1)).toBe(true);
+    expect(tooLargeToPreview(undefined)).toBe(false);
   });
 });

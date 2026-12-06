@@ -48,10 +48,15 @@ export function episodeMarks(title: string): EpisodeMarks {
   return { number, date };
 }
 
+/** 回への紐付けの役割。告知は about、回の本体（本編の動画）は part_of（設計書 決定記録 0091） */
+export type EpisodeRole = "about" | "part_of";
+
 /** 番組告知の下書きの手がかり（下書きの記録から読む）。番組告知でなければ null */
 export interface BroadcastHint extends EpisodeMarks {
   sourceName: string;
   episodeTitle: string;
+  /** 下書きの記録の episode_role。無い・知らない値なら about */
+  role: EpisodeRole;
 }
 
 /**
@@ -66,7 +71,8 @@ export function broadcastHint(draft: Pick<DraftInput, "context">): BroadcastHint
   if (typeof sourceName !== "string" || typeof episodeTitle !== "string") return null;
   const marks = episodeMarks(episodeTitle);
   if (marks.number === null && marks.date === null) return null;
-  return { sourceName, episodeTitle, ...marks };
+  const role: EpisodeRole = context["episode_role"] === "part_of" ? "part_of" : "about";
+  return { sourceName, episodeTitle, ...marks, role };
 }
 
 /** 照らす作品（楽曲・シングルなどは除いて渡す） */
@@ -117,11 +123,12 @@ export function withBroadcastDate(draft: DraftInput, hint: Pick<EpisodeMarks, "d
 /** 規則が付けた、番組告知の回への紐付けの根拠 */
 export const BROADCAST_EPISODE_RULE = "broadcast_episode";
 
-/** 下書きに、回への紐付け（about）の候補を足す。同じ回への紐付けが既にあれば足さない */
+/** 下書きに、回への紐付け（既定は about）の候補を足す。同じ回への紐付けが既にあれば足さない */
 export function withEpisodeLink(
   draft: DraftInput,
   eventId: string,
   evidence: Record<string, unknown>,
+  role: EpisodeRole = "about",
 ): DraftInput {
   const links = draft.links ?? [];
   if (links.some((l) => l.from === "post" && l.to_type === "event" && l.to_id === eventId)) {
@@ -135,7 +142,7 @@ export function withEpisodeLink(
         from: "post",
         to_type: "event",
         to_id: eventId,
-        role: "about",
+        role,
         origin: "rule",
         confidence: 1,
         accepted: true,

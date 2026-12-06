@@ -36,7 +36,14 @@ async function setup(ctx: Ctx) {
   return { regular, more, guest };
 }
 
-const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: string, rule = true) =>
+const create = (
+  ctx: Ctx,
+  externalId: string,
+  source: string,
+  episodeTitle: string,
+  rule = true,
+  extra: Record<string, unknown> = {},
+) =>
   ctx.call("POST", "/intake", {
     channel_key: "mihon_stream",
     external_id: externalId,
@@ -54,6 +61,7 @@ const create = (ctx: Ctx, externalId: string, source: string, episodeTitle: stri
         source_name: source,
         episode_title: episodeTitle,
         ...(rule ? { broadcast_episode: true } : {}),
+        ...extra,
       },
     },
     apply_rules: true,
@@ -164,6 +172,33 @@ describe("番組告知の回（決定記録 0090）", () => {
       expect(await episodesOf(ctx, s.regular)).toEqual([]);
       expect(await linksOf(ctx, intakeId)).toEqual([]);
       expect(await postOf(ctx, intakeId)).not.toHaveProperty("published_date");
+    }));
+
+  it("本編の動画（episode_role: part_of）は、同じ回に part_of で紐付ける（決定記録 0091）", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const notice = await create(ctx, "ep-370", "見本で会おう", "【26/7/6配信】#370");
+      const main = await create(
+        ctx,
+        "ep-370-video",
+        "見本で会おう",
+        "【26/7/6配信】#370 特集",
+        true,
+        {
+          archive_kind: "本編",
+          episode_role: "part_of",
+        },
+      );
+      const [episode, ...rest] = await episodesOf(ctx, s.regular);
+      expect(rest).toEqual([]);
+      const { id: noticeId } = (await notice.json()) as { id: string };
+      const { id: mainId } = (await main.json()) as { id: string };
+      expect(await linksOf(ctx, noticeId)).toEqual([
+        expect.objectContaining({ to_id: episode!.id, role: "about" }),
+      ]);
+      expect(await linksOf(ctx, mainId)).toEqual([
+        expect.objectContaining({ to_id: episode!.id, role: "part_of" }),
+      ]);
     }));
 
   it("出どころが配信サービスでも、回の題名に作品名があればその作品の回にする", () =>

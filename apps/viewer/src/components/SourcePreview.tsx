@@ -3,7 +3,7 @@
 import type { DraftInput } from "@aletheia/intake/draft";
 import { useEffect, useState } from "react";
 import { originalCapture } from "../capture.ts";
-import { clipLabel, MEDIA_LABELS, pageLabel } from "../format.ts";
+import { clipLabel, MEDIA_LABELS, pageLabel, tooLargeToPreview } from "../format.ts";
 import { PageCapture } from "./PageCapture.tsx";
 
 type DraftAsset = NonNullable<DraftInput["assets"]>[number];
@@ -11,6 +11,7 @@ type DraftAsset = NonNullable<DraftInput["assets"]>[number];
 /** 1.2 MB・340 KB のような大きさの表し方 */
 function sizeLabel(bytes: number | undefined): string {
   if (!bytes) return "";
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   return bytes >= 1024 * 1024
     ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
     : `${Math.ceil(bytes / 1024)} KB`;
@@ -68,7 +69,9 @@ function MediaBlock({
         )
       ) : (
         <div className="source-missing">
-          {load && sha256 ? (
+          {tooLargeToPreview(asset.byte_size) ? (
+            `大きい${MEDIA_LABELS[asset.media_type]}（${sizeLabel(asset.byte_size)}）は、承認の画面では再生しません`
+          ) : load && sha256 ? (
             <button
               type="button"
               className="button"

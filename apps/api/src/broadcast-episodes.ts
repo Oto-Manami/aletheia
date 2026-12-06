@@ -5,7 +5,8 @@
 // - 回: 同じ作品の同じ番号の回（番号が無ければ同じ日付）。日付が空なら埋める。ほかは変えない
 // - 無い回: 作品がレギュラー（決定記録 0071）なら作る。題名は「作品名 #番号」、公開の出来事。本人の出演は
 //   付けない（未確認。決定記録 0072 の unknown と同じ）。レギュラーでなければ紐付けない
-// 回は下書きを承認しなくても残る（却下しても作品の回の一覧は埋まる）。下書きには回への about の候補を足す。
+// 回は下書きを承認しなくても残る（却下しても作品の回の一覧は埋まる）。下書きには回への about の候補を足す
+// （下書きの記録の episode_role が part_of なら、回の本体として part_of。本編の動画。決定記録 0091）。
 // 投稿の日付が空なら、配信日を入れる（作品が決まらなくても入れる）
 
 import type { Database } from "@aletheia/db/client";
@@ -106,11 +107,16 @@ export async function linkBroadcastEpisode(
   });
   if (!found) return { draft, created: false };
   return {
-    draft: withEpisodeLink(draft, found.id, {
-      work_id: found.workId,
-      ...(hint.number !== null ? { number: hint.number } : {}),
-      ...(hint.date !== null ? { date: hint.date } : {}),
-    }),
+    draft: withEpisodeLink(
+      draft,
+      found.id,
+      {
+        work_id: found.workId,
+        ...(hint.number !== null ? { number: hint.number } : {}),
+        ...(hint.date !== null ? { date: hint.date } : {}),
+      },
+      hint.role,
+    ),
     eventId: found.id,
     created: found.created,
   };

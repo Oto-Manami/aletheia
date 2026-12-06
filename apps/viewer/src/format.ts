@@ -346,3 +346,14 @@ export function jstTime(value: string | null): string {
   const parts = Object.fromEntries(jst.formatToParts(d).map((p) => [p.type, p.value]));
   return `${parts["hour"]}:${parts["minute"]}`;
 }
+
+/**
+ * 承認の画面で丸ごと読み込む動画・音声の大きさの上限。これより大きいもの（番組の本編など）は、承認の画面では
+ * 再生しない（API も返さない。設計書 決定記録 0091）
+ */
+export const MAX_PREVIEW_BYTES = 500 * 1024 * 1024;
+
+/** 承認の画面で再生するには大きすぎるか */
+export function tooLargeToPreview(byteSize: number | undefined): boolean {
+  return byteSize !== undefined && byteSize > MAX_PREVIEW_BYTES;
+}

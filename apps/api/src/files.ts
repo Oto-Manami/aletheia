@@ -18,6 +18,7 @@ import {
   extensionOf,
   type FileStore,
   finalLocation,
+  putFromStream,
   rejectedLocation,
   STAGING,
   safeSegment,
@@ -74,6 +75,66 @@ export async function stageFile(
     content_type: input.contentType,
   };
 }
+
+/**
+ * 大きいファイル（数 GB の動画など）を、受け取りながら仮置きの場所に置く（メモリに丸ごと載せない。
+ * 設計書 決定記録 0091）。SHA-256 は送りながら計算する。合わせた大きさが size と違えば失敗する
+ */
+export async function stageFileStream(
+  files: FileStore,
+  input: {
+    route: string;
+    routeRef: string;
+    index: number;
+    name: string;
+    contentType: string | null;
+    size: number;
+    chunks: AsyncIterable<Uint8Array>;
+  },
+): Promise<StagedFile> {
+  const hash = createHash("sha256");
+  let total = 0;
+  async function* hashing() {
+    for await (const chunk of input.chunks) {
+      total += chunk.byteLength;
+      hash.update(chunk);
+      yield chunk;
+    }
+  }
+  const place = stagingLocation(
+    input.route,
+    input.routeRef,
+    input.index,
+    extensionOf(input.name, input.contentType),
+  );
+  const stored = await putFromStream(
+    files,
+    place.folder,
+    place.name,
+    hashing(),
+    input.size,
+    input.contentType ?? "application/octet-stream",
+  );
+  if (total !== input.size) {
+    await files.trash(stored.key).catch(() => undefined);
+    throw new Error("ファイルが、伝えられた大きさと合いません");
+  }
+  return {
+    provider: files.provider,
+    storage_key: stored.key,
+    sha256: hash.digest("hex"),
+    size: total,
+    name: input.name,
+    staged_name: place.name,
+    content_type: input.contentType,
+  };
+}
+
+/**
+ * 承認の画面で丸ごと読んで返すファイルの大きさの上限。これより大きい動画は、承認の画面では再生しない
+ * （ブラウザに丸ごと読み込むため。設計書 決定記録 0091）
+ */
+export const MAX_PREVIEW_BYTES = 500 * 1024 * 1024;
 
 export interface FileReport {
   stored: number;
@@ -136,7 +197,7 @@ export async function readStagedFile(
   sha256: string,
 ): Promise<{ bytes: Uint8Array; contentType: string | null; name: string } | null> {
   const staged = stagedFilesOf(stagedFiles, files.provider).find((f) => f.sha256 === sha256);
-  if (!staged) return null;
+  if (!staged || staged.size > MAX_PREVIEW_BYTES) return null;
   try {
     const bytes = await files.get(staged.storage_key);
     return { bytes, contentType: staged.content_type, name: staged.name };

@@ -21,6 +21,7 @@ export {
   THUMBNAILS,
   thumbnailLocation,
 } from "./naming.ts";
+export { putFromStream, rechunk } from "./stream.ts";
 export type {
   FileEntry,
   FileStore,

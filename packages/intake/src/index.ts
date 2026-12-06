@@ -34,6 +34,7 @@ export {
   type BroadcastHint,
   broadcastHint,
   type EpisodeMarks,
+  type EpisodeRole,
   episodeMarks,
   type EpisodeWork,
   matchBroadcastWork,

@@ -22,6 +22,7 @@ import {
   setSeries,
   setSeriesAll,
 } from "../source/tags.ts";
+import { tooLargeToPreview } from "../format.ts";
 import type { RefLabel } from "../source/types.ts";
 import { EntityPicker } from "./EntityPicker.tsx";
 import { PersonSelect } from "./PersonSelect.tsx";
@@ -186,7 +187,11 @@ export function PhotoTags({
           const preview = previewOf(draft, ref, previews);
           const video = isVideo(ref);
           const kind = video ? "動画" : "写真";
-          const canPlay = playUrls[ref] !== undefined || (!!loadMedia && !!assetOf(ref)?.sha256);
+          // 大きい動画（番組の本編など）は、承認の画面では再生しない（決定記録 0091）
+          const tooLarge =
+            playUrls[ref] === undefined && tooLargeToPreview(assetOf(ref)?.byte_size);
+          const canPlay =
+            !tooLarge && (playUrls[ref] !== undefined || (!!loadMedia && !!assetOf(ref)?.sha256));
           return (
             <li key={ref} className={`photo-tag ${on ? "is-on" : ""}`}>
               <button
@@ -238,7 +243,13 @@ export function PhotoTags({
                   className="button photo-tag-play"
                   disabled={!canPlay}
                   onClick={() => setPlaying(ref)}
-                  title={canPlay ? undefined : "再生できるファイルがありません"}
+                  title={
+                    canPlay
+                      ? undefined
+                      : tooLarge
+                        ? "大きい動画は、承認の画面では再生しません"
+                        : "再生できるファイルがありません"
+                  }
                 >
                   <Play size={14} aria-hidden="true" />
                   再生

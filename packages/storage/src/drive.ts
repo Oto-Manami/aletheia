@@ -3,6 +3,7 @@
 // 専用アカウントの OAuth（更新用トークン）で接続する（決定記録 0001。サービスアカウントは
 // 個人のドライブに保存容量を持たないため使わない）。Google のライブラリは使わず、Drive の REST API を直接呼ぶ。
 
+import { rechunk } from "./stream.ts";
 import type {
   FileEntry,
   FileStore,
@@ -16,6 +17,10 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
 const FOLDER = "application/vnd.google-apps.folder";
+/** 再開可能なアップロードで 1 回に送る大きさ（256 KiB の倍数。設計書 決定記録 0091） */
+const UPLOAD_CHUNK = 16 * 1024 * 1024;
+/** 1 つの断片を送り直す回数 */
+const CHUNK_ATTEMPTS = 5;
 
 export interface DriveOptions {
   clientId: string;
@@ -25,6 +30,8 @@ export interface DriveOptions {
   rootFolderId: string;
   fetch?: typeof fetch;
   now?: () => number;
+  /** 大きいファイルを 1 回に送る大きさ（256 KiB の倍数。既定 16 MiB。試験で小さくする） */
+  uploadChunkBytes?: number;
 }
 
 export class DriveError extends Error {
@@ -152,6 +159,134 @@ export class DriveFileStore implements FileStore, FolderStore {
       body,
     });
     return { key: created.id };
+  }
+
+  /**
+   * 大きいファイルを、再開可能なアップロードで 16 MiB ずつ送る（メモリに丸ごと載せない。設計書 決定記録 0091）。
+   * 断片が届かなかったときは、Drive が受け取った所を確かめて、続きから送り直す
+   */
+  async putStream(
+    folder: FolderPath,
+    name: string,
+    chunks: AsyncIterable<Uint8Array>,
+    size: number,
+    contentType: string,
+  ): Promise<StoredFile> {
+    const parent = await this.folderId(folder);
+    const start = await this.fetch(`${UPLOAD}?uploadType=resumable&fields=id`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await this.accessToken()}`,
+        "content-type": "application/json; charset=UTF-8",
+        "x-upload-content-type": contentType,
+        "x-upload-content-length": String(size),
+      },
+      body: JSON.stringify({ name, parents: [parent] }),
+    });
+    const session = start.headers.get("location");
+    if (!start.ok || !session) {
+      const text = await start.text().catch(() => "");
+      throw new DriveError(
+        start.status,
+        `Drive へのアップロードを始められません（${start.status}）${text.slice(0, 200)}`,
+      );
+    }
+    let offset = 0;
+    const chunkSize = this.options.uploadChunkBytes ?? UPLOAD_CHUNK;
+    for await (const chunk of rechunk(chunks, chunkSize, size)) {
+      const done = await this.sendChunk(session, chunk, offset, size);
+      offset += chunk.byteLength;
+      if (done) return { key: done.id };
+    }
+    throw new DriveError(0, "Drive へのアップロードが終わりませんでした");
+  }
+
+  /** 断片を 1 つ送る。最後の断片なら作ったファイルの ID を返す */
+  private async sendChunk(
+    session: string,
+    chunk: Uint8Array,
+    offset: number,
+    size: number,
+  ): Promise<{ id: string } | null> {
+    let sent = 0;
+    for (let attempt = 1; ; attempt++) {
+      const part = chunk.subarray(sent);
+      const from = offset + sent;
+      const res = await this.fetch(session, {
+        method: "PUT",
+        // 送りかけを表す 308 を、転送の指示として扱わせない
+        redirect: "manual",
+        headers: {
+          authorization: `Bearer ${await this.accessToken()}`,
+          "content-range": `bytes ${from}-${from + part.byteLength - 1}/${size}`,
+        },
+        body: part,
+      }).catch(() => null);
+      const outcome = await this.uploadOutcome(res, offset, chunk.byteLength);
+      if (outcome.kind === "done") return outcome.file;
+      if (outcome.kind === "partial") {
+        if (outcome.received >= chunk.byteLength) return null;
+        sent = outcome.received;
+      } else if (outcome.kind === "fatal") {
+        throw outcome.error;
+      }
+      if (attempt >= CHUNK_ATTEMPTS) {
+        throw new DriveError(
+          res?.status ?? 0,
+          "Drive への送信を何度か試しましたが、届きませんでした",
+        );
+      }
+      if (outcome.kind === "retry") {
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+        // どこまで届いたかを確かめて、続きから送る
+        const status = await this.fetch(session, {
+          method: "PUT",
+          redirect: "manual",
+          headers: {
+            authorization: `Bearer ${await this.accessToken()}`,
+            "content-range": `bytes */${size}`,
+          },
+        }).catch(() => null);
+        const checked = await this.uploadOutcome(status, offset, chunk.byteLength);
+        if (checked.kind === "done") return checked.file;
+        if (checked.kind === "partial") {
+          if (checked.received >= chunk.byteLength) return null;
+          sent = Math.max(0, checked.received);
+        }
+      }
+    }
+  }
+
+  /** 再開可能なアップロードの応答を読む。received は、この断片のうち届いた大きさ */
+  private async uploadOutcome(
+    res: Response | null,
+    offset: number,
+    length: number,
+  ): Promise<
+    | { kind: "done"; file: { id: string } }
+    | { kind: "partial"; received: number }
+    | { kind: "retry" }
+    | { kind: "fatal"; error: DriveError }
+  > {
+    if (!res) return { kind: "retry" };
+    if (res.status === 200 || res.status === 201) {
+      return { kind: "done", file: (await res.json()) as { id: string } };
+    }
+    if (res.status === 308) {
+      // Range: bytes=0-<最後に届いたバイト>。無ければ何も届いていない
+      const end = /bytes=0-(\d+)/.exec(res.headers.get("range") ?? "")?.[1];
+      const received = end === undefined ? 0 : Number(end) + 1;
+      return { kind: "partial", received: Math.min(length, Math.max(0, received - offset)) };
+    }
+    if (res.status >= 500 || res.status === 429 || res.status === 408) return { kind: "retry" };
+    const text = await res.text().catch(() => "");
+    return {
+      kind: "fatal",
+      error: new DriveError(
+        res.status,
+        `Drive への送信に失敗しました（${res.status}）${text.slice(0, 200)}`,
+      ),
+    };
   }
 
   async move(key: string, folder: FolderPath, name: string): Promise<StoredFile> {

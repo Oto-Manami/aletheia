@@ -103,6 +103,7 @@ import {
   finalizeApprovedFiles,
   removeStagedFiles,
   readStagedFile,
+  stageFileStream,
   droppedImageFiles,
   restageUndoneFiles,
   restoreDroppedImages,
@@ -181,6 +182,9 @@ const resolveSenderBody = z.object({
   kind: z.string().regex(/^[a-z][a-z0-9_]*$/),
   name: z.string().trim().min(1).max(100),
 });
+
+/** これより大きいファイルは、受け取りながら保存先へ送る（メモリに丸ごと載せない。設計書 決定記録 0091） */
+const STREAM_STAGING_BYTES = 64 * 1024 * 1024;
 
 const stagingQuery = z.object({
   route: z.string().regex(/^(fetch|discord|migration|archive:[a-z0-9_-]+)$/),
@@ -356,6 +360,26 @@ export function createApp(
     const q = stagingQuery.safeParse(c.req.query());
     if (!q.success)
       throw new HTTPException(400, { message: "条件が正しくありません", cause: q.error.issues });
+    // 大きいファイル（数 GB の動画など）は、受け取りながら保存先へ送る（設計書 決定記録 0091）
+    const length = Number(c.req.header("content-length") ?? NaN);
+    const body = c.req.raw.body;
+    if (Number.isSafeInteger(length) && length > STREAM_STAGING_BYTES && body) {
+      const contentType = c.req.header("content-type") ?? null;
+      const staged = await stageFileStream(files, {
+        route: q.data.route,
+        routeRef: q.data.ref,
+        index: q.data.index,
+        name: q.data.name,
+        contentType,
+        size: length,
+        chunks: body,
+      }).catch((e: unknown) => {
+        throw new HTTPException(400, {
+          message: `ファイルを受け取れませんでした: ${e instanceof Error ? e.message : String(e)}`,
+        });
+      });
+      return c.json(staged, 201);
+    }
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     if (bytes.byteLength === 0) throw new HTTPException(400, { message: "ファイルが空です" });
     const staged = await stageFile(files, {
