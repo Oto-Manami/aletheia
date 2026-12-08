@@ -4,11 +4,14 @@
 // 同じファイルの重複（記録だけの素材）は出さない。参加者だけが見られる。
 // 原文（HTML）は画像のように見せられないので、ページ 1 件を 1 行にした一覧で見せる。
 // 画像を押すと、その場で元の画質の画像を大きく開き、横に紐付いているもの（投稿・写っている人・出来事など）を出す。
+// 動画・音声は、表紙の画像があれば縮めた画像を並べ、押すとその場で再生する（原本は API から読む）。
 
-import { ExternalLink, FileText, Film, Globe, ImageOff, Music } from "lucide-react";
+import { ExternalLink, FileText, Film, Globe, ImageOff, Music, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { type GalleryImage, ImageViewer } from "../components/MaterialGallery.tsx";
+import { MediaViewer } from "../components/StoredMedia.tsx";
+import { durationLabel } from "../components/SourcePreview.tsx";
 import { useApp } from "../context.tsx";
 import { formatBytes } from "../capture.ts";
 import { formatInstant, formatPublished, MEDIA_LABELS } from "../format.ts";
@@ -21,6 +24,7 @@ const PAGE = 60;
 const TYPES: { key: string; label: string }[] = [
   { key: "image", label: "画像" },
   { key: "video", label: "動画" },
+  { key: "audio", label: "音声" },
   { key: "webpage", label: "原文（HTML）" },
   { key: "all", label: "すべて" },
 ];
@@ -38,7 +42,10 @@ function Tile({ asset, onOpen }: { asset: AssetCard; onOpen?: () => void }) {
   const { source } = useApp();
   const [broken, setBroken] = useState(false);
   // 保存した画像（縮めたもの）を読む。undefined は読んでいる途中、null は読めなかった
-  const usesSaved = asset.mediaType === "image" && "assetThumbnail" in source;
+  // 動画は表紙の画像（variant = preview）があれば、その縮めた画像を読む
+  const usesSaved =
+    (asset.mediaType === "image" || (asset.mediaType === "video" && asset.hasPoster)) &&
+    "assetThumbnail" in source;
   const [saved, setSaved] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (!usesSaved || !source.assetThumbnail) return;
@@ -56,6 +63,8 @@ function Tile({ asset, onOpen }: { asset: AssetCard; onOpen?: () => void }) {
   }, [source, asset.id, usesSaved]);
   const label = asset.postTitle?.trim() || asset.title?.trim() || "（題名なし）";
   const date = formatPublished(asset);
+  const isMedia = asset.mediaType === "video" || asset.mediaType === "audio";
+  const mediaLabel = asset.mediaType === "video" ? "動画" : "音声";
   // 保存した画像を先に出す。読めなかったときだけ、元のページの画像を代わりに出す
   // （読んでいる途中は、元のサイトには取りに行かない）
   const imageUrl = usesSaved ? (saved ?? (saved === null ? asset.imageUrl : null)) : asset.imageUrl;
@@ -67,25 +76,33 @@ function Tile({ asset, onOpen }: { asset: AssetCard; onOpen?: () => void }) {
       <span className="asset-tile-empty">
         <TypeIcon type={asset.mediaType} />
         <span>
-          {asset.mediaType === "image"
-            ? loading
-              ? "読み込んでいます"
-              : "画像を表示できません"
-            : (MEDIA_LABELS[asset.mediaType] ?? asset.mediaType)}
+          {loading
+            ? "読み込んでいます"
+            : asset.mediaType === "image"
+              ? "画像を表示できません"
+              : (MEDIA_LABELS[asset.mediaType] ?? asset.mediaType)}
         </span>
       </span>
     );
   return (
     <li className="asset-tile">
       {onOpen ? (
-        // 画像は、その場で元の画質で大きく開く（投稿へは題名から）
+        // 画像は、その場で元の画質で大きく開く。動画・音声はその場で再生する（投稿へは題名から）
         <button
           type="button"
           className="asset-tile-picture asset-tile-zoom"
-          aria-label={`「${label}」の画像を大きく開く`}
+          aria-label={
+            isMedia ? `「${label}」の${mediaLabel}を再生する` : `「${label}」の画像を大きく開く`
+          }
           onClick={onOpen}
         >
           {picture}
+          {isMedia && (
+            <span className="asset-tile-play" aria-hidden="true">
+              <Play size={14} />
+              {asset.durationMs ? durationLabel(asset.durationMs) : mediaLabel}
+            </span>
+          )}
         </button>
       ) : asset.postId ? (
         <Link to={`/posts/${asset.postId}`} className="asset-tile-picture" aria-label={label}>
@@ -323,6 +340,8 @@ export function AssetsPage() {
   const [error, setError] = useState<string | null>(null);
   // 大きく開いている画像（一覧の画像の中での番号）
   const [viewing, setViewing] = useState<number | null>(null);
+  // 再生している動画・音声
+  const [playing, setPlaying] = useState<AssetCard | null>(null);
 
   const [options] = useLoad(
     async () => {
@@ -491,8 +510,18 @@ export function AssetsPage() {
           <ul className="asset-grid" aria-label="アセット">
             {items.map((a) => {
               const at = images.findIndex((x) => x.id === a.id);
+              const playable =
+                (a.mediaType === "video" || a.mediaType === "audio") && "assetMedia" in source;
               return (
-                <Tile key={a.id} asset={a} {...(at >= 0 ? { onOpen: () => setViewing(at) } : {})} />
+                <Tile
+                  key={a.id}
+                  asset={a}
+                  {...(at >= 0
+                    ? { onOpen: () => setViewing(at) }
+                    : playable
+                      ? { onOpen: () => setPlaying(a) }
+                      : {})}
+                />
               );
             })}
           </ul>
@@ -504,6 +533,21 @@ export function AssetsPage() {
           onMove={setViewing}
           onClose={() => setViewing(null)}
           aside={(_image, i) => <AssetInfo asset={images[i]!} />}
+        />
+      )}
+      {playing && (
+        <MediaViewer
+          media={{
+            assetId: playing.id,
+            mediaType: playing.mediaType === "audio" ? "audio" : "video",
+            durationMs: playing.durationMs,
+            byteSize: playing.byteSize,
+            hasPoster: playing.hasPoster,
+            openUrl: playing.openUrl,
+          }}
+          title={playing.postTitle?.trim() || playing.title?.trim() || "（題名なし）"}
+          onClose={() => setPlaying(null)}
+          aside={<AssetInfo asset={playing} />}
         />
       )}
       {error && (

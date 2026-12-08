@@ -3,8 +3,8 @@
 // 大きいので開いたときには読まず、押したときだけ API から原本を読んで再生する。表紙の画像（variant = preview）が
 // あれば縮めた画像を出す。大きすぎるもの・読めないものは、保存先で開くリンクを出す。
 
-import { ExternalLink, Film, Music, Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ExternalLink, Film, Music, Play, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useApp } from "../context.tsx";
 import { SourceError } from "../source/types.ts";
 import type { EventMaterialMedia } from "../source/types.ts";
@@ -41,11 +41,14 @@ export function StoredMedia({
   media,
   title,
   large = false,
+  autoStart = false,
 }: {
   media: EventMaterialMedia;
   title: string;
   /** 本編として大きく出す */
   large?: boolean;
+  /** 開いたらすぐ読み込んで再生する（大きく開いたとき） */
+  autoStart?: boolean;
 }) {
   const { source } = useApp();
   const [state, setState] = useState<State>({ kind: "idle" });
@@ -76,6 +79,15 @@ export function StoredMedia({
       });
     }
   };
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoStart || started.current) return;
+    started.current = true;
+    void play();
+    // 開いたときに 1 回だけ読む
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   return (
     <figure className={`stored-media ${large ? "is-large" : ""} ${isVideo ? "" : "is-audio"}`}>
@@ -121,5 +133,56 @@ export function StoredMedia({
         )}
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * 動画・音声を画面の上に大きく開いて再生する（アセットの画面）。横（狭い画面では下）に紐付いているものを出す
+ */
+export function MediaViewer({
+  media,
+  title,
+  onClose,
+  aside,
+}: {
+  media: EventMaterialMedia;
+  title: string;
+  onClose: () => void;
+  aside?: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const label = media.mediaType === "video" ? "動画" : "音声";
+  return (
+    <div className="image-viewer" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="image-viewer-backdrop" aria-hidden="true" onClick={onClose} />
+      <div className={`image-viewer-panel ${aside ? "has-aside" : ""}`}>
+        <header className="image-viewer-head">
+          <span className="image-viewer-title">{title}</span>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label="閉じる"
+            title="閉じる（Esc）"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="image-viewer-body media-viewer-body">
+          <StoredMedia media={media} title={title} large autoStart />
+        </div>
+        {aside && (
+          <aside className="image-viewer-aside" aria-label="紐付いているもの">
+            {aside}
+          </aside>
+        )}
+      </div>
+    </div>
   );
 }

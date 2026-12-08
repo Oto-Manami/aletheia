@@ -270,6 +270,10 @@ export interface AssetCard {
   byteSize: number | null;
   /** 保存した（承認した）日時 */
   savedAt: string | null;
+  /** 動画の表紙の画像（variant = preview）があるか。あれば一覧に縮めた画像を出す */
+  hasPoster: boolean;
+  /** 動画・音声の長さ（ミリ秒） */
+  durationMs: number | null;
 }
 
 export interface AssetFilter {
