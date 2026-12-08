@@ -134,6 +134,36 @@ describe("原本と、出来事の素材の画像", () => {
       expect(new Uint8Array(await twin.arrayBuffer())).toEqual(bytes);
     }));
 
+  it("見た目が同じとして記録だけにした素材（中身が違う）は、同じまとまりの素材の原本から縮めた画像・原本を返す", () =>
+    withApi(async (ctx) => {
+      const bytes = await picture(1200, 900);
+      const assetId = await approvedImage(ctx, bytes);
+      // 承認の画面で「同じ画像」と確かめた、中身（SHA-256）の違う記録だけの素材（決定記録 0069）
+      const { rows } = await ctx.c.query<{ id: string }>(
+        `with src as (select post_id from public.assets where id = $1),
+              g as (insert into public.content_groups (kind, representative_asset_id, classification)
+                    values ('repost', $1, 'public') returning id),
+              up as (update public.assets set content_group_id = (select id from g) where id = $1),
+              p as (
+                insert into public.posts (channel_id, external_id, classification)
+                select channel_id, 'look-alike-7003', 'public' from public.posts
+                where id = (select post_id from src) returning id
+              )
+         insert into public.assets
+           (post_id, position, media_type, file_policy, sha256, content_group_id, classification)
+         select p.id, 1, 'image', 'reference_only', repeat('c', 64), (select id from g), 'public' from p
+         returning id`,
+        [assetId],
+      );
+      const lookAlike = rows[0]!.id;
+      const thumb = await ctx.call("GET", `/assets/${lookAlike}/thumbnail`);
+      expect(thumb.status).toBe(200);
+      expect(thumb.headers.get("content-type")).toBe("image/webp");
+      const original = await ctx.call("GET", `/assets/${lookAlike}/original`);
+      expect(original.status).toBe(200);
+      expect(new Uint8Array(await original.arrayBuffer())).toEqual(bytes);
+    }));
+
   it("ログインした利用者（閲覧者を含む）に返し、ログインなしには返さない。無い素材は 404", () =>
     withApi(async (ctx) => {
       const assetId = await approvedImage(ctx, await picture(400, 300));

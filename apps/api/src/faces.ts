@@ -117,6 +117,12 @@ function badRequest(message: string): never {
   throw new HTTPException(400, { message });
 }
 
+/** その顔の画像を、原本を保存している素材がある（f は face_detections） */
+const storedImageExists = sql`exists (
+  select 1 from public.assets a
+  where a.sha256 = f.image_sha256 and a.file_policy = 'stored'
+)`;
+
 const FACE_COLUMNS = [
   "f.id",
   "f.image_sha256",
@@ -159,6 +165,9 @@ async function describeFaces(db: Database, faces: FaceRow[]) {
           sql<string | null>`public.display_title(p)`.as("post_title"),
         ])
         .where("a.sha256", "in", shas)
+        // 原本を保存している素材を先に（画面はいちばん前の素材の画像を出す）
+        .orderBy(sql`a.file_policy = 'stored'`, "desc")
+        .orderBy("a.created_at")
         .execute()
     : [];
   const assetIds = assets.map((a) => a.id);
@@ -206,6 +215,8 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
       where a.media_type = 'image'
         and a.sha256 is not null
         and a.status = 'organized'
+        -- 記録だけの素材（同じ画像を別の素材が保存している）は、保存している方を調べる
+        and a.file_policy = 'stored'
         and not exists (
           select 1 from public.face_detections f
           where f.image_sha256 = a.sha256 and f.model = ${m.data}
@@ -312,24 +323,19 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
       .selectFrom("face_detections as f")
       .select(FACE_COLUMNS)
       .where("f.state", "=", "pending")
-      // 保存済みの素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087）
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("assets as a")
-            .select(sql`1`.as("one"))
-            .whereRef("a.sha256", "=", "f.image_sha256"),
-        ),
-      );
+      // 原本を保存している素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087。
+      // 記録だけの素材にしか無い画像は、同じ画像を保存している方で確かめる）
+      .where(sql<boolean>`${storedImageExists}`);
     if (entityId?.success) {
       q = q.where(sql<boolean>`f.candidates -> 0 ->> 'entity_id' = ${entityId.data}`);
     }
     const faces = await q.orderBy("f.created_at", "desc").orderBy("f.id").limit(limit).execute();
 
     const { count } = await db
-      .selectFrom("face_detections")
+      .selectFrom("face_detections as f")
       .select((eb) => eb.fn.countAll<string>().as("count"))
-      .where("state", "=", "pending")
+      .where("f.state", "=", "pending")
+      .where(sql<boolean>`${storedImageExists}`)
       .executeTakeFirstOrThrow();
 
     return c.json({ total_pending: Number(count), items: await describeFaces(db, faces) });
