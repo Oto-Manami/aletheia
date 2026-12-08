@@ -10,6 +10,7 @@ import { BackLink } from "../components/BackLink.tsx";
 import { EventArticleSection } from "../components/EventArticle.tsx";
 import { EventSetlistsSection } from "../components/EventSetlists.tsx";
 import { type GalleryImage, GalleryGrid, ImageViewer } from "../components/MaterialGallery.tsx";
+import { StoredMedia } from "../components/StoredMedia.tsx";
 import { useApp } from "../context.tsx";
 import {
   EVENT_KIND_LABELS,
@@ -18,7 +19,7 @@ import {
   formatPublished,
   jstTime,
 } from "../format.ts";
-import type { EventDetail } from "../source/types.ts";
+import type { EventDetail, EventMaterial } from "../source/types.ts";
 import { useLoad } from "../use-load.ts";
 import { listSearch } from "./Events.tsx";
 import { useLayout } from "./Layout.tsx";
@@ -87,11 +88,21 @@ function EventView({ detail }: { detail: EventDetail }) {
   const [viewing, setViewing] = useState<number | null>(null);
   const search = listSearch(params);
 
-  const gallery: GalleryImage[] = detail.materials.flatMap((m) => {
+  // 本編（part_of。出来事そのものの映像・誌面など。決定記録 0083）は、いちばん上に大きく出す。無ければ出さない
+  const main = detail.materials.filter((m) => m.role === "part_of");
+  const others = detail.materials.filter((m) => m.role !== "part_of");
+  const imagesOf = (m: EventMaterial): GalleryImage[] => {
     const title = m.title?.trim() || "（題名なし）";
     const caption = [m.channelName, formatPublished(m)].filter(Boolean).join(" ・ ");
     return m.images.map((image) => ({ ...image, postTitle: title, caption }));
-  });
+  };
+  // 大きく開く画像の並び（本編の画像を先に、その後にほかの素材の画像）
+  const mainImages = main.flatMap(imagesOf);
+  const otherImages = others.flatMap(imagesOf);
+  const gallery: GalleryImage[] = [...mainImages, ...otherImages];
+  const otherMedia = others.flatMap((m) =>
+    m.media.map((media) => ({ media, title: m.title?.trim() || "（題名なし）" })),
+  );
   // 素材として紐付いていない出典の URL（素材の URL と同じものは、出典の記事の方に出す）
   const materialUrls = new Set(detail.materials.flatMap((m) => (m.url ? [m.url] : [])));
   const otherSources = detail.sources.filter((s) => !materialUrls.has(s.url));
@@ -143,16 +154,65 @@ function EventView({ detail }: { detail: EventDetail }) {
         </p>
       </header>
 
+      {main.length > 0 && (
+        <section className="event-view-section event-main" aria-labelledby="event-view-main">
+          <h3 id="event-view-main">本編</h3>
+          {main.map((m, i) => {
+            const title = m.title?.trim() || "（題名なし）";
+            const date = formatPublished(m);
+            // この素材の画像が、大きく開く画像の並びの何枚目から始まるか
+            const offset = main.slice(0, i).reduce((n, x) => n + x.images.length, 0);
+            return (
+              <div key={m.postId ?? `${m.url ?? ""}-${i}`} className="event-main-item">
+                <p className="event-main-title">
+                  {m.postId ? <Link to={`/posts/${m.postId}`}>{title}</Link> : <span>{title}</span>}
+                  <span className="quiet">
+                    {[m.channelName, date].filter(Boolean).join(" ・ ")}
+                  </span>
+                </p>
+                {m.media.map((media) => (
+                  <StoredMedia key={media.assetId} media={media} title={title} large />
+                ))}
+                {m.images.length > 0 && (
+                  <div className="event-main-images">
+                    <GalleryGrid
+                      images={imagesOf(m)}
+                      onOpen={(index) => setViewing(offset + index)}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       <EventArticleSection detail={detail} gallery={gallery} onOpenImage={setViewing} />
 
-      <section className="event-view-section" aria-labelledby="event-view-images">
-        <h3 id="event-view-images">画像（{gallery.length} 枚）</h3>
-        {gallery.length === 0 ? (
-          <p className="quiet">紐付いている素材に画像はありません。</p>
-        ) : (
-          <GalleryGrid images={gallery} onOpen={setViewing} />
-        )}
-      </section>
+      {otherMedia.length > 0 && (
+        <section className="event-view-section" aria-labelledby="event-view-media">
+          <h3 id="event-view-media">動画・音声（{otherMedia.length} 件）</h3>
+          <div className="event-media-list">
+            {otherMedia.map(({ media, title }) => (
+              <StoredMedia key={media.assetId} media={media} title={title} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {(otherImages.length > 0 || main.length === 0) && (
+        <section className="event-view-section" aria-labelledby="event-view-images">
+          <h3 id="event-view-images">画像（{otherImages.length} 枚）</h3>
+          {otherImages.length === 0 ? (
+            <p className="quiet">紐付いている素材に画像はありません。</p>
+          ) : (
+            <GalleryGrid
+              images={otherImages}
+              onOpen={(index) => setViewing(mainImages.length + index)}
+            />
+          )}
+        </section>
+      )}
 
       <section className="event-view-section" aria-labelledby="event-view-sources">
         <h3 id="event-view-sources">
@@ -171,6 +231,7 @@ function EventView({ detail }: { detail: EventDetail }) {
               return (
                 <li key={m.postId ?? `${m.url ?? ""}-${i}`}>
                   <span className="event-material-channel">{m.channelName}</span>
+                  {m.role === "part_of" && <span className="tag tag-main">本編</span>}
                   {m.postId ? (
                     <Link to={`/posts/${m.postId}`} className="event-material-title">
                       {title}
@@ -180,6 +241,7 @@ function EventView({ detail }: { detail: EventDetail }) {
                   )}
                   {date && <span className="quiet event-material-date">{date}</span>}
                   {m.images.length > 0 && <span className="quiet">画像 {m.images.length}</span>}
+                  {m.media.length > 0 && <span className="quiet">動画・音声 {m.media.length}</span>}
                   {m.url && (
                     <a
                       href={m.url}

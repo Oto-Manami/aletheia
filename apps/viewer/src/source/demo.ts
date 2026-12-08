@@ -1207,6 +1207,8 @@ export class DemoSource implements ArchiveSource {
                 ? [{ assetId: `${i.id}:${a.ref}`, fileAssetId: null, previewUrl: url }]
                 : [];
             }),
+          // デモ版では、下書きの動画・音声は再生しない（原本が無い）
+          media: [],
         },
       ];
     });
@@ -1224,6 +1226,7 @@ export class DemoSource implements ArchiveSource {
         channelKind: "web",
         role: this.eventPostRoles.get(`${id}:${post.id}`) ?? "about",
         images: [],
+        media: [],
       });
     }
     return this.events.get(id, materials);

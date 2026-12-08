@@ -407,6 +407,12 @@ export class LiveSource implements ArchiveSource {
     }
   }
 
+  async assetMedia(assetId: string): Promise<{ url: string; release: () => void }> {
+    const blob = await this.apiBlob(`/assets/${encodeURIComponent(assetId)}/media`);
+    const url = URL.createObjectURL(blob);
+    return { url, release: () => URL.revokeObjectURL(url) };
+  }
+
   /** API からファイルの中身を読む */
   private async apiBlob(path: string): Promise<Blob> {
     const { data } = await this.supabase.auth.getSession();
@@ -2189,6 +2195,14 @@ export class LiveSource implements ArchiveSource {
           assetId: i.asset_id,
           fileAssetId: i.file_asset_id,
         })),
+        media: (m.media ?? []).map((v) => ({
+          assetId: v.asset_id,
+          mediaType: v.media_type,
+          durationMs: v.duration_ms,
+          byteSize: v.byte_size === null ? null : Number(v.byte_size),
+          hasPoster: v.has_poster,
+          openUrl: openUrlOf(v),
+        })),
       })),
     };
   }
@@ -2458,6 +2472,15 @@ interface EventDetailResponse {
     channel_kind: string;
     role: string;
     images?: { asset_id: string; file_asset_id: string | null }[];
+    media?: {
+      asset_id: string;
+      media_type: "video" | "audio";
+      duration_ms: number | null;
+      byte_size: number | string | null;
+      has_poster: boolean;
+      provider: string;
+      storage_key: string;
+    }[];
   }[];
 }
 

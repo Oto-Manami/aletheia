@@ -413,7 +413,10 @@ describe("出来事の表示の画面", () => {
     const { router } = open("/events/e1000000-0000-4000-8000-000000000001");
     const title = await screen.findByRole("heading", { level: 2 });
     expect(title.textContent).toBeTruthy();
-    expect(screen.getByRole("region", { name: /画像（\d+ 枚）/ })).toBeTruthy();
+    // 画像は本編（part_of の素材）か、ほかの素材の「画像」の欄に出る
+    expect(
+      screen.queryAllByRole("region", { name: /^(本編|画像（\d+ 枚）)$/ }).length,
+    ).toBeGreaterThan(0);
     expect(screen.getByRole("region", { name: /出典の記事（\d+ 件）/ })).toBeTruthy();
     // 直す欄は出さない
     expect(screen.queryByRole("textbox", { name: "題名" })).toBeNull();
