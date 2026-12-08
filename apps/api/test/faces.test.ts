@@ -397,6 +397,35 @@ describe("顔認識の候補", () => {
     });
   });
 
+  it("記録だけの素材（原本を持たない）は調べず、その画像にしか無い顔は確かめる一覧に出さない", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      const recordOnly = await imageAsset(ctx, d, SHA_B, 2);
+      await ctx.c.query("update public.assets set file_policy = 'reference_only' where id = $1", [
+        recordOnly,
+      ]);
+      const queue = await json<{ items: { sha256: string }[] }>(
+        await ctx.call("GET", `/faces/queue?model=${MODEL}`),
+      );
+      expect(queue.items.map((i) => i.sha256)).toEqual([SHA_A]);
+
+      // 前に調べてしまっていた、記録だけの素材の画像の顔
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          { sha256: SHA_A, faces: [face([["試験 花子", 0.6]])] },
+          { sha256: SHA_B, faces: [face([["試験 次郎", 0.6]])] },
+        ],
+      });
+      const review = await json<{ total_pending: number; items: ReviewItem[] }>(
+        await ctx.call("GET", "/faces/review"),
+      );
+      expect(review.total_pending).toBe(1);
+      expect(review.items.map((i) => i.sha256)).toEqual([SHA_A]);
+    });
+  });
+
   it("閲覧者は見られず、作業者はワーカーの書き込みができない", async () => {
     await withApi(async (ctx) => {
       await seed(ctx.c);

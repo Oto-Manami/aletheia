@@ -38,6 +38,46 @@ export async function shrink(original: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(out);
 }
 
+/**
+ * 画像の素材の原本の在りか（保存先の鍵）。原本を保存していない素材（記録だけの素材）は、
+ * 同じ中身（SHA-256）の素材、それも無ければ同じまとまり（content_group。承認の画面で「同じ画像」と
+ * 確かめたもの。決定記録 0069）の素材が保存している原本を使う
+ */
+async function originalKeyOf(
+  db: Database,
+  asset: { id: string; sha256: string | null; content_group_id: string | null },
+  provider: string,
+): Promise<string | null> {
+  const own = await db
+    .selectFrom("asset_files")
+    .select("storage_key")
+    .where("asset_id", "=", asset.id)
+    .where("variant", "=", "original")
+    .where("provider", "=", provider)
+    .executeTakeFirst();
+  if (own) return own.storage_key;
+  const twinBy = (column: "b.sha256" | "b.content_group_id", value: string) =>
+    db
+      .selectFrom("assets as b")
+      .innerJoin("asset_files as f", "f.asset_id", "b.id")
+      .select("f.storage_key")
+      .where(column, "=", value)
+      .where("b.media_type", "=", "image")
+      .where("f.variant", "=", "original")
+      .where("f.provider", "=", provider)
+      .orderBy("b.created_at")
+      .executeTakeFirst();
+  if (asset.sha256) {
+    const same = await twinBy("b.sha256", asset.sha256);
+    if (same) return same.storage_key;
+  }
+  if (asset.content_group_id) {
+    const group = await twinBy("b.content_group_id", asset.content_group_id);
+    if (group) return group.storage_key;
+  }
+  return null;
+}
+
 /** 同じ素材の縮めた画像を、同時に 2 回作らない */
 const making = new Map<string, Promise<Thumbnail | null>>();
 
@@ -66,7 +106,7 @@ async function make(
 ): Promise<Thumbnail | null> {
   const asset = await db
     .selectFrom("assets")
-    .select(["id", "media_type", "classification"])
+    .select(["id", "media_type", "classification", "sha256", "content_group_id"])
     .where("id", "=", assetId)
     .executeTakeFirst();
   if (!asset || (asset.media_type !== "image" && asset.media_type !== "video")) return null;
@@ -91,13 +131,15 @@ async function make(
     }
   }
 
-  const original = rows.find(
-    (f) => f.variant === sourceVariant && f.provider === originals.provider,
-  );
-  if (!original) return null;
+  // 画像で原本を保存していない（記録だけの）素材は、同じ画像を保存している素材の原本から作る
+  const originalKey =
+    rows.find((f) => f.variant === sourceVariant && f.provider === originals.provider)
+      ?.storage_key ??
+    (asset.media_type === "image" ? await originalKeyOf(db, asset, originals.provider) : null);
+  if (!originalKey) return null;
   let bytes: Uint8Array;
   try {
-    bytes = await shrink(await originals.get(original.storage_key));
+    bytes = await shrink(await originals.get(originalKey));
   } catch {
     return null; // 原本を読めない・画像として読めない
   }
@@ -127,7 +169,7 @@ async function make(
 
 /**
  * 画像の素材の原本（出来事の画面などで、縮めた画像から開く元の画像）。原本を保存していない素材
- * （同じ画像を別の素材が保存している、記録だけの素材）は、保存している素材の原本を返す。
+ * （同じ画像を別の素材が保存している、記録だけの素材）は、保存している素材の原本を返す（originalKeyOf）。
  * 画像でない素材・原本を読めない素材は null
  */
 export async function originalOf(
@@ -137,34 +179,14 @@ export async function originalOf(
 ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
   const asset = await db
     .selectFrom("assets")
-    .select(["id", "media_type", "mime_type", "sha256"])
+    .select(["id", "media_type", "mime_type", "sha256", "content_group_id"])
     .where("id", "=", assetId)
     .executeTakeFirst();
   if (!asset || asset.media_type !== "image") return null;
-  const fileOf = (id: string) =>
-    db
-      .selectFrom("asset_files")
-      .select("storage_key")
-      .where("asset_id", "=", id)
-      .where("variant", "=", "original")
-      .where("provider", "=", originals.provider)
-      .executeTakeFirst();
-  let file = await fileOf(asset.id);
-  if (!file && asset.sha256) {
-    const twin = await db
-      .selectFrom("assets as b")
-      .innerJoin("asset_files as f", "f.asset_id", "b.id")
-      .select("f.storage_key")
-      .where("b.sha256", "=", asset.sha256)
-      .where("b.media_type", "=", "image")
-      .where("f.variant", "=", "original")
-      .where("f.provider", "=", originals.provider)
-      .executeTakeFirst();
-    file = twin;
-  }
-  if (!file) return null;
+  const key = await originalKeyOf(db, asset, originals.provider);
+  if (!key) return null;
   try {
-    const bytes = await originals.get(file.storage_key);
+    const bytes = await originals.get(key);
     const contentType = asset.mime_type?.startsWith("image/") ? asset.mime_type : "image/jpeg";
     return { bytes, contentType };
   } catch {
