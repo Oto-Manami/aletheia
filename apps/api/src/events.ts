@@ -712,6 +712,16 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       channel_kind: string;
       role: string;
       images: { asset_id: string; file_asset_id: string | null }[];
+      media: {
+        asset_id: string;
+        media_type: "video" | "audio";
+        mime_type: string | null;
+        duration_ms: number | null;
+        byte_size: number | null;
+        has_poster: boolean;
+        provider: string;
+        storage_key: string;
+      }[];
     }>`
       select distinct on (p.id)
         p.id as post_id, public.display_title(p) as title, p.url, p.published_at, p.published_date,
@@ -734,7 +744,26 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
           ) order by a.position nulls last, a.created_at)
           from public.assets a
           where a.post_id = p.id and a.media_type = 'image'
-        ), '[]'::json) as images
+        ), '[]'::json) as images,
+        -- 投稿の動画・音声の素材（原本を保存しているもの。並び順）。表紙の画像（variant = preview）があれば縮めた
+        -- 画像を出す
+        coalesce((
+          select json_agg(json_build_object(
+            'asset_id', a.id,
+            'media_type', a.media_type,
+            'mime_type', a.mime_type,
+            'duration_ms', a.duration_ms,
+            'byte_size', f.byte_size,
+            'has_poster', exists (
+              select 1 from public.asset_files pf where pf.asset_id = a.id and pf.variant = 'preview'
+            ),
+            'provider', f.provider,
+            'storage_key', f.storage_key
+          ) order by a.position nulls last, a.created_at)
+          from public.assets a
+          join public.asset_files f on f.asset_id = a.id and f.variant = 'original'
+          where a.post_id = p.id and a.media_type in ('video', 'audio')
+        ), '[]'::json) as media
       from public.links l
       join public.posts p
         on (l.from_type = 'post' and p.id = l.from_id)

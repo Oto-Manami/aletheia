@@ -26,6 +26,7 @@
 // | POST     | /assets/:id/remove        | 要らない素材を外す（assets.ts）     |
 // | GET      | /assets/:id/thumbnail     | 素材の縮めた画像（一覧用。保存した原本から作る） |
 // | GET      | /assets/:id/thumbnail-url | 縮めた画像の期限つきの URL（置き場が R2 のとき。決定記録 0086） |
+// | GET      | /assets/:id/media         | 動画・音声の素材の原本（出来事の画面で再生する） |
 // | GET/POST | /posts/:id/edit           | 取り込んだ投稿を直す（運営者。post-edit.ts。決定記録 0076） |
 // | POST     | /files/staging            | ファイルを承認待ちの場所に保存する |
 // | GET      | /intake/:id/files/:sha256 | 下書きに付いた仮置きのファイルの中身（作業者・運営者）。?size=thumb で縮めた画像 |

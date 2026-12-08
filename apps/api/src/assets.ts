@@ -18,7 +18,7 @@ import { z } from "zod";
 import type { AuthEnv } from "./auth.ts";
 import { inTransaction } from "./events.ts";
 import type { ThumbnailCache } from "./thumbnail-cache.ts";
-import { originalOf, THUMBNAIL_CONTENT_TYPE, thumbnailOf } from "./thumbnails.ts";
+import { mediaOf, originalOf, THUMBNAIL_CONTENT_TYPE, thumbnailOf } from "./thumbnails.ts";
 
 /** 期限つきの URL を作れる置き場（R2） */
 interface UrlSigner {
@@ -166,6 +166,32 @@ export function registerAssetRoutes(
         // 画像の中に書かれたスクリプトなどを動かさない
         "content-security-policy":
           "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      },
+    });
+  });
+
+  /**
+   * 動画・音声の素材の原本（出来事の画面で再生する）。原本と同じ範囲（ログインした利用者の全員）に返す。
+   * 大きすぎるものは 413（保存先で開く）
+   */
+  app.get("/assets/:id/media", async (c) => {
+    if (!files) throw new HTTPException(503, { message: "ファイルの保存先が設定されていません" });
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) throw new HTTPException(404, { message: "見つかりません" });
+    const media = await mediaOf(db, files, id.data);
+    if (media === "too_large") {
+      throw new HTTPException(413, {
+        message: "大きいので、ここでは再生しません（保存先で開いてください）",
+      });
+    }
+    if (!media) throw new HTTPException(404, { message: "見つかりません" });
+    return new Response(media.bytes, {
+      headers: {
+        "content-type": media.contentType,
+        "content-length": String(media.bytes.byteLength),
+        "cache-control": "private, max-age=604800",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
       },
     });
   });

@@ -212,6 +212,115 @@ describe("原本と、出来事の素材の画像", () => {
     }));
 });
 
+describe("出来事の素材の動画・音声", () => {
+  /** 動画と音声を 1 つずつ取り込んで承認し、投稿と素材の ID を返す */
+  async function approvedMedia(ctx: Ctx) {
+    const d = await seed(ctx.c);
+    const put = async (index: number, name: string, bytes: Uint8Array, type: string) =>
+      (await (
+        await ctx.upload(
+          `/files/staging?route=discord&ref=7101&index=${index}&name=${name}`,
+          bytes,
+          type,
+        )
+      ).json()) as StagedFile;
+    const video = await put(1, "clip.mp4", new Uint8Array([1, 2, 3, 4]), "video/mp4");
+    const audio = await put(2, "voice.m4a", new Uint8Array([5, 6, 7]), "audio/mp4");
+    const created = await ctx.call("POST", "/intake", {
+      channel_key: "sns:test_account",
+      external_id: "7101",
+      route: "discord",
+      captured_at: "2026-10-12T21:35:00+09:00",
+      staged_files: [video, audio],
+      draft: {
+        version: 1,
+        post: { published_at: "2026-10-12T21:30:00+09:00", classification: "public" },
+        assets: [
+          {
+            ref: "v",
+            media_type: "video",
+            sha256: video.sha256,
+            mime_type: "video/mp4",
+            duration_ms: 15000,
+          },
+          { ref: "a", media_type: "audio", sha256: audio.sha256, mime_type: "audio/mp4" },
+        ],
+        links: [
+          { from: "post", to_type: "entity", to_id: d.person, role: "author", origin: "rule" },
+        ],
+      },
+    });
+    const { id } = (await created.json()) as { id: string };
+    const approved = await ctx.call("POST", `/intake/${id}/approve`, {});
+    const ids = ((await approved.json()) as { assetIds: Record<string, string> }).assetIds;
+    const { rows } = await ctx.c.query<{ post_id: string }>(
+      "select post_id from public.assets where id = $1",
+      [ids["v"]],
+    );
+    return { postId: rows[0]!.post_id, videoId: ids["v"]!, audioId: ids["a"]! };
+  }
+
+  it("出来事の素材に、動画・音声（原本を持つもの）を付けて返す。本編かどうかは role で分かる", () =>
+    withApi(async (ctx) => {
+      const { postId, videoId, audioId } = await approvedMedia(ctx);
+      const created = await ctx.call("POST", "/events", {
+        kind: "release",
+        title: "架空の CM の公開",
+        starts_on: "2026-10-12",
+        date_precision: "day",
+        classification: "public",
+      });
+      const { id: eventId } = (await created.json()) as { id: string };
+      await ctx.call("POST", `/events/${eventId}/materials`, { post_id: postId });
+      await ctx.call("POST", `/events/${eventId}/materials/role`, {
+        post_id: postId,
+        role: "part_of",
+      });
+      const detail = (await (await ctx.call("GET", `/events/${eventId}`)).json()) as {
+        materials: { role: string; media: Record<string, unknown>[] }[];
+      };
+      expect(detail.materials).toHaveLength(1);
+      expect(detail.materials[0]!.role).toBe("part_of");
+      expect(detail.materials[0]!.media).toEqual([
+        expect.objectContaining({
+          asset_id: videoId,
+          media_type: "video",
+          duration_ms: 15000,
+          byte_size: 4,
+          has_poster: false,
+        }),
+        expect.objectContaining({ asset_id: audioId, media_type: "audio", byte_size: 3 }),
+      ]);
+    }));
+
+  it("動画・音声の原本を形式つきで返す。無い素材は 404、閲覧者にも返し、ログインなしには返さない", () =>
+    withApi(async (ctx) => {
+      const { videoId, audioId } = await approvedMedia(ctx);
+      const video = await ctx.call("GET", `/assets/${videoId}/media`);
+      expect(video.status).toBe(200);
+      expect(video.headers.get("content-type")).toBe("video/mp4");
+      expect(new Uint8Array(await video.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+      const audio = await ctx.call("GET", `/assets/${audioId}/media`);
+      expect(audio.headers.get("content-type")).toBe("audio/mp4");
+      const viewer = await tokenFor(
+        await discordUser(ctx.c, "71717171-7171-4717-8717-717171717171", "viewer"),
+      );
+      expect((await ctx.call("GET", `/assets/${videoId}/media`, undefined, viewer)).status).toBe(
+        200,
+      );
+      expect((await ctx.call("GET", `/assets/${videoId}/media`, undefined, null)).status).toBe(401);
+      expect(
+        (await ctx.call("GET", "/assets/00000000-0000-4000-8000-000000000000/media")).status,
+      ).toBe(404);
+      // 大きすぎるものは 413（保存先で開く）
+      await ctx.c.query(
+        "update public.asset_files set byte_size = 400 * 1024 * 1024 where asset_id = $1",
+        [videoId],
+      );
+      expect((await ctx.call("GET", `/assets/${videoId}/media`)).status).toBe(413);
+    }));
+});
+
 describe("動画の表紙の画像（決定記録 0057）", () => {
   it("承認すると原本の隣に variant = preview で残し、一覧の縮めた画像はそこから作る", () =>
     withApi(async (ctx) => {

@@ -193,3 +193,39 @@ export async function originalOf(
     return null;
   }
 }
+
+/** 動画・音声の原本を API から返す上限（閲覧サイトが全部を読んで再生するため） */
+export const MAX_MEDIA_BYTES = 300 * 1024 * 1024;
+
+/**
+ * 動画・音声の素材の原本（出来事の画面などで再生する）。原本が無い・大きすぎるものは null（too_large で分ける）
+ */
+export async function mediaOf(
+  db: Database,
+  originals: FileStore,
+  assetId: string,
+): Promise<{ bytes: Uint8Array; contentType: string } | "too_large" | null> {
+  const row = await db
+    .selectFrom("assets as a")
+    .innerJoin("asset_files as f", "f.asset_id", "a.id")
+    .select(["a.media_type", "a.mime_type", "f.storage_key", "f.byte_size"])
+    .where("a.id", "=", assetId)
+    .where("a.media_type", "in", ["video", "audio"])
+    .where("f.variant", "=", "original")
+    .where("f.provider", "=", originals.provider)
+    .executeTakeFirst();
+  if (!row) return null;
+  if (row.byte_size !== null && Number(row.byte_size) > MAX_MEDIA_BYTES) return "too_large";
+  try {
+    const bytes = await originals.get(row.storage_key);
+    const prefix = `${row.media_type}/`;
+    const contentType = row.mime_type?.startsWith(prefix)
+      ? row.mime_type
+      : row.media_type === "audio"
+        ? "audio/mp4"
+        : "video/mp4";
+    return { bytes, contentType };
+  } catch {
+    return null;
+  }
+}

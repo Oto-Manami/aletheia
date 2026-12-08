@@ -558,9 +558,24 @@ export interface EventMaterial {
   channelName: string;
   /** 情報源の種類（ニュースは web） */
   channelKind: string;
+  /** part_of は本編（出来事そのものの映像・誌面など）、about は告知・記録（決定記録 0083） */
   role: string;
   /** 投稿の画像（並び順）。縮めた画像で並べ、押すと原本を開く */
   images: EventMaterialImage[];
+  /** 投稿の動画・音声（原本を保存しているもの。並び順） */
+  media: EventMaterialMedia[];
+}
+
+/** 出来事に紐付いた投稿の動画・音声 1 つ */
+export interface EventMaterialMedia {
+  assetId: string;
+  mediaType: "video" | "audio";
+  durationMs: number | null;
+  byteSize: number | null;
+  /** 表紙の画像（variant = preview）があるか。あれば縮めた画像を出す */
+  hasPoster: boolean;
+  /** 保存先で開く URL（Drive は、権限のある人だけが開ける） */
+  openUrl: string | null;
 }
 
 /** 出来事に紐付いた投稿の画像 1 枚 */
@@ -1182,6 +1197,8 @@ export interface ArchiveSource {
    * 使い終わったら release を呼ぶ。無ければ、AssetCard.imageUrl を使う（デモ版）
    */
   assetThumbnail?(assetId: string): Promise<{ url: string; release: () => void } | null>;
+  /** 動画・音声の素材の原本を読み、再生する URL を返す（大きすぎるものは SourceError の 413） */
+  assetMedia?(assetId: string): Promise<{ url: string; release: () => void }>;
   /**
    * 素材に紐付いているもの（アセットの画面で画像を開いたときに横に出す）。asset は素材から（写っている人・出来事など）、
    * post はその素材の投稿から（書いた人・言及・出来事など）

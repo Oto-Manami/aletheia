@@ -9,7 +9,7 @@ import { PageCapture } from "./PageCapture.tsx";
 type DraftAsset = NonNullable<DraftInput["assets"]>[number];
 
 /** 1.2 MB・340 KB のような大きさの表し方 */
-function sizeLabel(bytes: number | undefined): string {
+export function sizeLabel(bytes: number | null | undefined): string {
   if (!bytes) return "";
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   return bytes >= 1024 * 1024
@@ -18,7 +18,7 @@ function sizeLabel(bytes: number | undefined): string {
 }
 
 /** 1:05・1:02:03 のような長さの表し方 */
-function durationLabel(ms: number | undefined): string {
+export function durationLabel(ms: number | null | undefined): string {
   if (!ms) return "";
   const s = Math.round(ms / 1000);
   const hms = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60];
