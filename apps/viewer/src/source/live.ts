@@ -1689,7 +1689,7 @@ export class LiveSource implements ArchiveSource {
     let q = this.supabase
       .from("assets")
       .select(
-        "id, media_type, title, attributes, created_at, posts!inner(id, title, display_title, url, published_at, published_date, channel_id, channels(name)), asset_files(variant, provider, storage_key, byte_size)",
+        "id, media_type, title, attributes, duration_ms, created_at, posts!inner(id, title, display_title, url, published_at, published_date, channel_id, channels(name)), asset_files(variant, provider, storage_key, byte_size)",
       )
       .neq("file_policy", "reference_only")
       .order("created_at", { ascending: false });
@@ -1701,6 +1701,7 @@ export class LiveSource implements ArchiveSource {
       media_type: string;
       title: string | null;
       attributes: Record<string, unknown> | null;
+      duration_ms?: number | null;
       created_at: string;
       posts: {
         id: string;
@@ -1735,6 +1736,8 @@ export class LiveSource implements ArchiveSource {
         pageUrl: a.posts?.url ?? null,
         byteSize: a.asset_files.find((f) => f.variant === "original")?.byte_size ?? null,
         savedAt: a.created_at,
+        hasPoster: a.asset_files.some((f) => f.variant === "preview"),
+        durationMs: a.duration_ms ?? null,
       };
     });
     return { items, hasMore };

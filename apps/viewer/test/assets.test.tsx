@@ -2,11 +2,11 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Ctx } from "../src/context.tsx";
 import { routes } from "../src/routes.tsx";
 import { DemoSource } from "../src/source/demo.ts";
-import type { Viewer } from "../src/source/types.ts";
+import type { AssetCard, Viewer } from "../src/source/types.ts";
 
 afterEach(cleanup);
 
@@ -111,5 +111,71 @@ describe("アセットの一覧", () => {
     ).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "画面" });
     expect(within(nav).queryByRole("link", { name: "アセット" })).toBeNull();
+  });
+});
+
+describe("アセットの一覧の動画・音声", () => {
+  const card = (over: Partial<AssetCard>): AssetCard => ({
+    id: "v1",
+    postId: null,
+    postTitle: "架空の CM",
+    channelName: "架空の情報源",
+    publishedAt: null,
+    publishedDate: "2026-10-01",
+    mediaType: "video",
+    title: null,
+    imageUrl: null,
+    openUrl: "https://drive.example/v1",
+    pageUrl: null,
+    byteSize: 1_000,
+    savedAt: null,
+    hasPoster: true,
+    durationMs: 30_000,
+    ...over,
+  });
+
+  it("表紙のある動画は縮めた画像を出し、押すとその場で大きく開いて再生する。音声のタブがある", async () => {
+    const source = new DemoSource(0);
+    vi.spyOn(source, "listAssets").mockResolvedValue({
+      items: [
+        card({}),
+        card({ id: "a1", mediaType: "audio", hasPoster: false, postTitle: "架空の声" }),
+      ],
+      hasMore: false,
+    });
+    const thumbnail = vi.fn((id: string) =>
+      Promise.resolve({ url: `blob:thumb-${id}`, release: () => {} }),
+    );
+    const media = vi.fn((id: string) => Promise.resolve({ url: `blob:${id}`, release: () => {} }));
+    Object.assign(source, { assetThumbnail: thumbnail, assetMedia: media });
+    const router = createMemoryRouter(routes, { initialEntries: ["/assets?type=all"] });
+    render(
+      <Ctx.Provider value={{ source, viewer: member }}>
+        <RouterProvider router={router} />
+      </Ctx.Provider>,
+    );
+    expect(await screen.findByRole("tab", { name: "音声" })).toBeTruthy();
+    const play = await screen.findByRole("button", { name: "「架空の CM」の動画を再生する" });
+    await waitFor(() =>
+      expect(play.querySelector("img")?.getAttribute("src")).toBe("blob:thumb-v1"),
+    );
+    // 表紙の無い音声は縮めた画像を読まない
+    expect(thumbnail).not.toHaveBeenCalledWith("a1");
+    expect(within(play).getByText("0:30")).toBeTruthy();
+
+    await userEvent.click(play);
+    const dialog = await screen.findByRole("dialog", { name: "動画" });
+    expect(media).toHaveBeenCalledWith("v1");
+    const video = await within(dialog).findByLabelText("架空の CM");
+    expect(video.tagName).toBe("VIDEO");
+    expect(within(dialog).getByRole("link", { name: /保存先で開く/ })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "動画" })).toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "「架空の声」の音声を再生する" }));
+    const audio = await within(await screen.findByRole("dialog", { name: "音声" })).findByLabelText(
+      "架空の声",
+    );
+    expect(audio.tagName).toBe("AUDIO");
   });
 });

@@ -815,6 +815,8 @@ export class DemoSource implements ArchiveSource {
             pageUrl: p.url,
             byteSize: a.byteSize,
             savedAt: p.capturedAt,
+            hasPoster: false,
+            durationMs: null,
           })),
       )
       .sort((a, b) =>
