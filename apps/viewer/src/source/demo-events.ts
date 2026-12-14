@@ -344,10 +344,10 @@ export class DemoEvents {
     const children = this.events.filter((c) => c.parentId === id).length;
     return {
       ...e,
-      usage: { links: linked, drafts: 0, children },
+      usage: { links: linked, drafts: 0, children, items: e.parentId ? e.items.length : 0 },
       materials,
-      // デモ版の閲覧者は運営者なので、何も紐付いていなければ消せる
-      canDelete: linked === 0 && children === 0,
+      // デモ版の閲覧者は運営者なので、何も紐付いていなければ消せる（日程はセットリストが空のときだけ）
+      canDelete: linked === 0 && children === 0 && (!e.parentId || e.items.length === 0),
       children: this.events
         .filter((c) => c.parentId === id)
         .sort((a, b) => (a.startsOn ?? "").localeCompare(b.startsOn ?? ""))
@@ -443,6 +443,13 @@ export class DemoEvents {
     }
     const children = this.events.filter((x) => x.parentId === id).length;
     if (children > 0) throw new SourceError(`下の出来事が ${children} 件あるため消せません`, 409);
+    const event = this.events.find((x) => x.id === id)!;
+    if (event.parentId && event.items.length > 0) {
+      throw new SourceError(
+        `セットリストが ${event.items.length} 行あるため消せません。先にセットリストを空にしてください`,
+        409,
+      );
+    }
     this.events = this.events.filter((x) => x.id !== id);
   }
 
