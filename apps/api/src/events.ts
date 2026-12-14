@@ -6,7 +6,7 @@
 // | GET      | /events/:id   | 出来事 1 件（出演・作品・会場・親子・紐付いた素材・作った人と直した人） |
 // | POST     | /events       | 出来事を作る                                               |
 // | POST     | /events/:id   | 出来事を直す（出演は送ったものに合わせる）                 |
-// | POST     | /events/:id/delete | 出来事を消す（運営者と作った本人。素材が紐付いていないときだけ） |
+// | POST     | /events/:id/delete | 出来事を消す（運営者と作った本人。素材が紐付いていないときだけ。日程はセットリストが空のときだけ） |
 // | POST     | /events/:id/materials | 保存済みの投稿を、後から素材として紐付ける（決定記録 0044） |
 // | POST     | /events/:id/materials/remove | 投稿を素材から外す（投稿・素材そのものは消さない） |
 // | POST     | /events/:id/materials/role | 素材を本体（part_of）か告知・記録（about）にする（決定記録 0083） |
@@ -816,7 +816,10 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       .orderBy("i.position")
       .execute();
     const usage = await usageOf(db, id.data);
-    const deletable = usage.links === 0 && usage.drafts === 0 && usage.children === 0;
+    // 日程（まとまりの下の出来事）は、セットリストなど中身があれば消せない
+    const scheduleItems = event.parent_id ? items.length : 0;
+    const deletable =
+      usage.links === 0 && usage.drafts === 0 && usage.children === 0 && scheduleItems === 0;
     return c.json({
       event,
       participants,
@@ -825,7 +828,7 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       materials,
       // 日程に紐付いた素材（event_id がその日程。決定記録 0034・0060）
       schedule_materials: scheduleMaterials,
-      usage,
+      usage: { ...usage, items: scheduleItems },
       can_delete: deletable && mayDelete(c.get("actor"), event.created_by),
     });
   });
@@ -893,7 +896,7 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
     await inTransaction(db, userIdOf(actor), async (trx) => {
       const event = await trx
         .selectFrom("events")
-        .select(["id", "created_by"])
+        .select(["id", "created_by", "parent_id"])
         .where("id", "=", id.data)
         .forUpdate()
         .executeTakeFirst();
@@ -913,6 +916,19 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
         throw new HTTPException(409, {
           message: `下の出来事が ${usage.children} 件あるため消せません`,
         });
+      }
+      // 日程は、セットリストなど中身を書いてあれば消せない（中身を空にしてから消す）
+      if (event.parent_id) {
+        const filled = await trx
+          .selectFrom("event_items")
+          .select((eb) => eb.fn.countAll<string>().as("n"))
+          .where("event_id", "=", id.data)
+          .executeTakeFirstOrThrow();
+        if (Number(filled.n) > 0) {
+          throw new HTTPException(409, {
+            message: `セットリストが ${filled.n} 行あるため消せません。先にセットリストを空にしてください`,
+          });
+        }
       }
       await trx.deleteFrom("event_participants").where("event_id", "=", id.data).execute();
       await trx.deleteFrom("event_items").where("event_id", "=", id.data).execute();

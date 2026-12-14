@@ -520,7 +520,8 @@ export interface EventDetail {
   /** 見ている人が消せるか（管理者か作った本人で、何も紐付いていないとき。設計書 決定記録 0030） */
   canDelete: boolean;
   /** この出来事を指しているもの（素材の紐付け・取り込みの下書き・下の出来事）の数 */
-  usage: { links: number; drafts: number; children: number };
+  /** items は日程のセットリストの行の数（日程は中身があれば消せない。日程でなければ 0） */
+  usage: { links: number; drafts: number; children: number; items?: number };
   /** この出来事に紐付いた素材（ニュース・ブログなど。出典として見せる） */
   materials: EventMaterial[];
   /**

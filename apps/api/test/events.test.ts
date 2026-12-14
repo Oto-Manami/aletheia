@@ -340,6 +340,51 @@ describe("出来事を作る・直す", () => {
       expect((await ctx.call("POST", `/events/${parent}/delete`, {}, owner)).status).toBe(409);
     }));
 
+  it("日程は、セットリストを書いてあれば消せない。空なら消せ、まとまりも日程が無くなれば消せる", () =>
+    withApi(async (ctx) => {
+      const owner = await participant(ctx);
+      const make = async (body: Record<string, unknown>) =>
+        (await json<{ id: string }>(ctx.call("POST", "/events", { ...base, ...body }, owner))).id;
+      const parent = await make({ kind: "meet_greet", title: "試験のミーグリ" });
+      const empty = await make({
+        kind: "meet_greet",
+        parent_id: parent,
+        title: "試験のミーグリ 3/1",
+      });
+      const filled = await make({
+        kind: "performance",
+        parent_id: parent,
+        title: "試験のミーグリ 3/2",
+        items: [{ item_type: "song", title: "架空の曲" }],
+      });
+      type Detail = { can_delete: boolean; usage: { items: number } };
+      const detail = (id: string) =>
+        json<Detail>(ctx.call("GET", `/events/${id}`, undefined, owner));
+      expect(await detail(empty)).toMatchObject({ can_delete: true, usage: { items: 0 } });
+      expect(await detail(filled)).toMatchObject({ can_delete: false, usage: { items: 1 } });
+      const refused = await ctx.call("POST", `/events/${filled}/delete`, {}, owner);
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { error: string }).error).toContain("セットリストが 1 行");
+      expect((await ctx.call("POST", `/events/${empty}/delete`, {}, owner)).status).toBe(200);
+      // セットリストを空にすれば消せる
+      await ctx.call(
+        "POST",
+        `/events/${filled}`,
+        { ...base, kind: "performance", parent_id: parent, title: "試験のミーグリ 3/2", items: [] },
+        owner,
+      );
+      expect((await ctx.call("POST", `/events/${filled}/delete`, {}, owner)).status).toBe(200);
+      // 日程の無くなったまとまりも消せる。日程でない出来事は、これまでどおりセットリストごと消せる
+      expect((await ctx.call("POST", `/events/${parent}/delete`, {}, owner)).status).toBe(200);
+      const single = await make({
+        kind: "live",
+        title: "試験の単独ライブ",
+        items: [{ item_type: "song", title: "架空の曲" }],
+      });
+      expect(await detail(single)).toMatchObject({ can_delete: true, usage: { items: 0 } });
+      expect((await ctx.call("POST", `/events/${single}/delete`, {}, owner)).status).toBe(200);
+    }));
+
   it("日程を持つまとまりは、日程に紐付いた素材もまとめて返す（まとまりにも紐付いた投稿は除く）", () =>
     withApi(async (ctx) => {
       const owner = await participant(ctx);

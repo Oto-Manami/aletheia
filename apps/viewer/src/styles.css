@@ -6445,6 +6445,36 @@ button.participation {
   width: 100%;
 }
 
+/* 日程を消す */
+.schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.link-button.danger {
+  color: var(--danger, #b42318);
+}
+
+.schedule-delete,
+.schedule-delete-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.schedule-delete-note {
+  font-size: 13px;
+}
+
+.event-schedule li .schedule-delete,
+.event-schedule li .schedule-delete-note,
+.event-schedule li .schedule-delete-confirm {
+  margin-left: auto;
+}
+
 /* まとまりの画面の画像（全体・日程ごと） */
 .event-image-group + .event-image-group {
   margin-top: 16px;

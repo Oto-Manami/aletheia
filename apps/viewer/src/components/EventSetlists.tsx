@@ -10,7 +10,9 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Pencil, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { useLayout } from "../pages/Layout.tsx";
 import { useApp } from "../context.tsx";
+import { DeleteSchedule } from "./DeleteSchedule.tsx";
 import { eventDateLabel, jstTime, PARTICIPANT_STATUS_LABELS } from "../format.ts";
 import { carryItemIds, normalizeSongName, searchSongs } from "../source/setlist.ts";
 import type {
@@ -573,6 +575,9 @@ export function EventSetlistsSection({
     "songs",
   );
   const [open, setOpen] = useState<string | null>(focus);
+  const [deleted, setDeleted] = useState<string | null>(null);
+  // まとまりの画面（Layout の中）では、消した後に出来事を読み直す
+  const layout = useLayout() as ReturnType<typeof useLayout> | undefined;
   const songList = songs.status === "ready" ? songs.data : null;
   const data = view.status === "ready" ? view.data : null;
   const schedules = data?.setlists.filter((s) => s.isSchedule) ?? [];
@@ -585,6 +590,11 @@ export function EventSetlistsSection({
     return (
       <section className="event-view-section" aria-labelledby="event-view-children">
         <h3 id="event-view-children">日程（{detail.children.length} 件）</h3>
+        {deleted && (
+          <p className="notice" role="status">
+            {deleted}
+          </p>
+        )}
         {legacy && <LegacySetlist legacy={legacy} schedules={schedules} onDone={reload} />}
         <ul className="schedule-list">
           {detail.children.map((c) => {
@@ -622,13 +632,28 @@ export function EventSetlistsSection({
                 {isOpen && (
                   <div className="schedule-body">
                     {viewer.canWork && (
-                      <Link
-                        className="link-button"
-                        to={{ pathname: `/events/${c.id}/edit`, search }}
-                      >
-                        <Pencil size={14} aria-hidden="true" />
-                        日付・会場・出演を直す
-                      </Link>
+                      <div className="schedule-actions">
+                        <Link
+                          className="link-button"
+                          to={{ pathname: `/events/${c.id}/edit`, search }}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          日付・会場・出演を直す
+                        </Link>
+                        <DeleteSchedule
+                          schedule={c}
+                          disabledReason={
+                            setlist && setlist.items.length > 0
+                              ? "セットリストがあるため消せません（空にすると消せます）"
+                              : null
+                          }
+                          onDeleted={(label) => {
+                            setDeleted(`日程「${label}」を消しました`);
+                            setOpen(null);
+                            layout?.changed();
+                          }}
+                        />
+                      </div>
                     )}
                     {view.status === "loading" && <p className="quiet">読み込んでいます</p>}
                     {view.status === "error" && (

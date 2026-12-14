@@ -2448,7 +2448,7 @@ interface EventDetailResponse {
     part?: string | null;
     subject_status?: ParticipantStatus | null;
   }[];
-  usage: { links: number; drafts: number; children: number };
+  usage: { links: number; drafts: number; children: number; items?: number };
   can_delete: boolean;
   materials: ApiEventMaterial[];
   schedule_materials?: ApiEventMaterial[];
