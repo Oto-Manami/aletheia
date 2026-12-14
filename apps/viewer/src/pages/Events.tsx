@@ -15,6 +15,7 @@ import {
 } from "react-router";
 import { BackLink } from "../components/BackLink.tsx";
 import { EntityPicker, type Picked, PickedChip, useSearch } from "../components/EntityPicker.tsx";
+import { DeleteSchedule } from "../components/DeleteSchedule.tsx";
 import { useApp } from "../context.tsx";
 import {
   EVENT_KIND_LABELS,
@@ -847,6 +848,7 @@ function EventForm({
             detail={detail}
             readOnly={readOnly}
             onAdded={(label) => onNotice(`日程「${label}」を足しました`)}
+            onNotice={onNotice}
           />
         )}
 
@@ -1100,10 +1102,12 @@ function Schedule({
   detail,
   readOnly,
   onAdded,
+  onNotice,
 }: {
   detail: EventDetail;
   readOnly: boolean;
   onAdded: (label: string) => void;
+  onNotice: (text: string) => void;
 }) {
   const { source } = useApp();
   const id = useId();
@@ -1184,6 +1188,12 @@ function Schedule({
                 <span className={`event-status status-${c.subjectStatus}`}>
                   {PARTICIPANT_STATUS_LABELS[c.subjectStatus]}
                 </span>
+              )}
+              {!readOnly && (
+                <DeleteSchedule
+                  schedule={c}
+                  onDeleted={(label) => onNotice(`日程「${label}」を消しました`)}
+                />
               )}
             </li>
           ))}
@@ -1483,7 +1493,7 @@ function DeleteEvent({ detail }: { detail: EventDetail }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { links, drafts, children } = detail.usage;
+  const { links, drafts, children, items = 0 } = detail.usage;
 
   if (!detail.canDelete) {
     const reason =
@@ -1491,7 +1501,9 @@ function DeleteEvent({ detail }: { detail: EventDetail }) {
         ? `素材が ${links + drafts} 件紐付いているため、消せません`
         : children > 0
           ? `下の出来事が ${children} 件あるため、消せません`
-          : "消せるのは、管理者とこの出来事を作った人だけです";
+          : items > 0
+            ? `セットリストが ${items} 行あるため、消せません`
+            : "消せるのは、管理者とこの出来事を作った人だけです";
     return <span className="event-delete-note">{reason}</span>;
   }
   if (!asking) {

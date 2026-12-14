@@ -205,6 +205,34 @@ describe("日程はまとまりの画面で開く", () => {
     ]);
   });
 
+  it("セットリストの無い日程は、その場で確かめてから消せる。セットリストのある日程は理由を出して消さない", async () => {
+    const source = show(tour, view, "c2");
+    const remove = vi.spyOn(source, "deleteEvent").mockResolvedValue();
+    const button = await screen.findByRole("button", { name: /日程「.*」を消す/ });
+    await userEvent.click(button);
+    const confirm = screen.getByRole("group", { name: "日程を消すかの確認" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "消す" }));
+    expect(remove).toHaveBeenCalledWith("c2");
+    expect((await screen.findByRole("status")).textContent).toMatch(/を消しました/);
+
+    cleanup();
+    show(tour, view, "c1");
+    expect(
+      await screen.findByText("セットリストがあるため消せません（空にすると消せます）"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /日程「.*」を消す/ })).toBeNull();
+  });
+
+  it("消せなかった理由（素材が紐付いているなど）を出す", async () => {
+    const source = show(tour, view, "c2");
+    vi.spyOn(source, "deleteEvent").mockRejectedValue(
+      new Error("素材が 1 件紐付いているため消せません。先に紐付けを外してください"),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /日程「.*」を消す/ }));
+    await userEvent.click(screen.getByRole("button", { name: "消す" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("素材が 1 件");
+  });
+
   it("以前の全公演で共通の曲は、曲の無い日程に写してから外す", async () => {
     const source = show(tour, {
       ...view,
