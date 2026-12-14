@@ -38,6 +38,7 @@ import {
   type EventArticleView,
   type EventSetlistsView,
   type EventDetail,
+  type EventMaterial,
   type EventInput,
   type EventSummary,
   type NewEntity,
@@ -2122,6 +2123,7 @@ export class LiveSource implements ArchiveSource {
       usage,
       can_delete,
       materials,
+      schedule_materials,
       items,
     } = await this.api<EventDetailResponse>("GET", `/events/${encodeURIComponent(id)}`);
     const attributes = e.attributes ?? {};
@@ -2185,27 +2187,10 @@ export class LiveSource implements ArchiveSource {
         note: i.note,
         linked: i.linked,
       })),
-      materials: materials.map((m) => ({
-        postId: m.post_id,
-        title: m.title,
-        url: m.url,
-        publishedAt: m.published_at,
-        publishedDate: m.published_date,
-        channelName: m.channel_name,
-        channelKind: m.channel_kind,
-        role: m.role,
-        images: (m.images ?? []).map((i) => ({
-          assetId: i.asset_id,
-          fileAssetId: i.file_asset_id,
-        })),
-        media: (m.media ?? []).map((v) => ({
-          assetId: v.asset_id,
-          mediaType: v.media_type,
-          durationMs: v.duration_ms,
-          byteSize: v.byte_size === null ? null : Number(v.byte_size),
-          hasPoster: v.has_poster,
-          openUrl: openUrlOf(v),
-        })),
+      materials: materials.map(materialFromApi),
+      scheduleMaterials: (schedule_materials ?? []).map((m) => ({
+        ...materialFromApi(m),
+        eventId: m.event_id ?? "",
       })),
     };
   }
@@ -2465,26 +2450,57 @@ interface EventDetailResponse {
   }[];
   usage: { links: number; drafts: number; children: number; items?: number };
   can_delete: boolean;
-  materials: {
-    post_id: string;
-    title: string | null;
-    url: string | null;
-    published_at: string | null;
-    published_date: string | null;
-    channel_name: string;
-    channel_kind: string;
-    role: string;
-    images?: { asset_id: string; file_asset_id: string | null }[];
-    media?: {
-      asset_id: string;
-      media_type: "video" | "audio";
-      duration_ms: number | null;
-      byte_size: number | string | null;
-      has_poster: boolean;
-      provider: string;
-      storage_key: string;
-    }[];
+  materials: ApiEventMaterial[];
+  schedule_materials?: ApiEventMaterial[];
+}
+
+/** API が返す出来事の素材（日程の素材は event_id にその日程） */
+interface ApiEventMaterial {
+  event_id?: string;
+  post_id: string;
+  title: string | null;
+  url: string | null;
+  published_at: string | null;
+  published_date: string | null;
+  channel_name: string;
+  channel_kind: string;
+  role: string;
+  images?: { asset_id: string; file_asset_id: string | null }[];
+  media?: {
+    asset_id: string;
+    media_type: "video" | "audio";
+    duration_ms: number | null;
+    byte_size: number | string | null;
+    has_poster: boolean;
+    provider: string;
+    storage_key: string;
   }[];
+}
+
+/** API が返す出来事の素材を、画面の形にする */
+function materialFromApi(m: ApiEventMaterial): EventMaterial {
+  return {
+    postId: m.post_id,
+    title: m.title,
+    url: m.url,
+    publishedAt: m.published_at,
+    publishedDate: m.published_date,
+    channelName: m.channel_name,
+    channelKind: m.channel_kind,
+    role: m.role,
+    images: (m.images ?? []).map((i) => ({
+      assetId: i.asset_id,
+      fileAssetId: i.file_asset_id,
+    })),
+    media: (m.media ?? []).map((v) => ({
+      assetId: v.asset_id,
+      mediaType: v.media_type,
+      durationMs: v.duration_ms,
+      byteSize: v.byte_size === null ? null : Number(v.byte_size),
+      hasPoster: v.has_poster,
+      openUrl: openUrlOf(v),
+    })),
+  };
 }
 
 /** API が返す顔（顔認識の候補） */

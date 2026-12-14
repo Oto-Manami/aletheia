@@ -581,6 +581,9 @@ export function EventSetlistsSection({
   const songList = songs.status === "ready" ? songs.data : null;
   const data = view.status === "ready" ? view.data : null;
   const schedules = data?.setlists.filter((s) => s.isSchedule) ?? [];
+  // 日程に紐付いた素材の数（素材はまとまりの画面の「画像」「出典の記事」にまとめて出る）
+  const materialCount = (id: string) =>
+    (detail.scheduleMaterials ?? []).filter((m) => m.eventId === id).length;
   const legacy = data?.setlists.find((s) => s.isLegacy) ?? null;
 
   if (detail.children.length > 0) {
@@ -617,6 +620,9 @@ export function EventSetlistsSection({
                     {c.venueName && <span className="quiet"> {c.venueName}</span>}
                   </span>
                   {songCount > 0 && <span className="quiet">{songCount} 曲</span>}
+                  {materialCount(c.id) > 0 && (
+                    <span className="quiet">素材 {materialCount(c.id)}</span>
+                  )}
                   {c.subjectStatus && (
                     <span className={`event-status status-${c.subjectStatus}`}>
                       {PARTICIPANT_STATUS_LABELS[c.subjectStatus]}

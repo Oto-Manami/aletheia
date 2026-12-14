@@ -6474,3 +6474,17 @@ button.participation {
 .event-schedule li .schedule-delete-confirm {
   margin-left: auto;
 }
+
+/* まとまりの画面の画像（全体・日程ごと） */
+.event-image-group + .event-image-group {
+  margin-top: 16px;
+}
+
+.event-image-group h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.event-image-group h4 .quiet {
+  font-weight: 400;
+}

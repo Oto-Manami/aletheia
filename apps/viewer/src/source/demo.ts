@@ -1186,6 +1186,22 @@ export class DemoSource implements ArchiveSource {
 
   async getEvent(id: string): Promise<EventDetail> {
     await this.delay();
+    const detail = this.events.get(id, this.materialsOf(id));
+    // 日程を持つまとまりは、日程に紐付いた素材もまとめて見せる（まとまりにも紐付いた投稿は除く）
+    if (!["live", "meet_greet", "event"].includes(detail.kind)) return detail;
+    const own = new Set(detail.materials.map((m) => m.postId ?? m.title));
+    const scheduleMaterials = detail.children
+      .filter((c) => c.kind !== "episode")
+      .flatMap((c) =>
+        this.materialsOf(c.id)
+          .filter((m) => !own.has(m.postId ?? m.title))
+          .map((m) => ({ ...m, eventId: c.id })),
+      );
+    return { ...detail, scheduleMaterials };
+  }
+
+  /** 出来事に紐付いた素材（デモ版） */
+  private materialsOf(id: string): EventMaterial[] {
     // デモ版では、出来事に紐付けた下書き（承認待ち・承認済み）を、紐付いた素材として見せる
     const materials: EventMaterial[] = this.intakes.flatMap((i): EventMaterial[] => {
       const link = (i.draft.links ?? []).find((l) => l.to_type === "event" && l.to_id === id);
@@ -1231,7 +1247,7 @@ export class DemoSource implements ArchiveSource {
         media: [],
       });
     }
-    return this.events.get(id, materials);
+    return materials;
   }
 
   /** 出来事に後から紐付けた保存済みの投稿（デモ版だけ） */

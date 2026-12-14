@@ -82,29 +82,67 @@ export function EventViewPage() {
   );
 }
 
+/** 出来事の画面に出す素材（日程に紐付いたものは、その日程の名前を添える） */
+type Shown = EventMaterial & { scheduleId: string | null; scheduleLabel: string | null };
+
 function EventView({ detail }: { detail: EventDetail }) {
   const { viewer } = useApp();
   const [params] = useSearchParams();
   const [viewing, setViewing] = useState<number | null>(null);
   const search = listSearch(params);
 
+  // 日程（まとまりの各日・各部）に紐付いた素材も、まとまりの画面でまとめて見せる（日程の名前を添える）
+  const scheduleLabel = (id: string) => {
+    const c = detail.children.find((x) => x.id === id);
+    if (!c) return "日程";
+    return (
+      [eventDateLabel(c.startsOn, c.endsOn, c.datePrecision), c.part].filter(Boolean).join(" ") ||
+      c.title
+    );
+  };
+  const all: Shown[] = [
+    ...detail.materials.map((m) => ({ ...m, scheduleId: null, scheduleLabel: null })),
+    ...(detail.scheduleMaterials ?? []).map((m) => ({
+      ...m,
+      scheduleId: m.eventId,
+      scheduleLabel: scheduleLabel(m.eventId),
+    })),
+  ];
   // 本編（part_of。出来事そのものの映像・誌面など。決定記録 0083）は、いちばん上に大きく出す。無ければ出さない
-  const main = detail.materials.filter((m) => m.role === "part_of");
-  const others = detail.materials.filter((m) => m.role !== "part_of");
-  const imagesOf = (m: EventMaterial): GalleryImage[] => {
+  const main = all.filter((m) => m.role === "part_of");
+  const others = all.filter((m) => m.role !== "part_of");
+  const imagesOf = (m: Shown): GalleryImage[] => {
     const title = m.title?.trim() || "（題名なし）";
-    const caption = [m.channelName, formatPublished(m)].filter(Boolean).join(" ・ ");
+    const caption = [m.scheduleLabel, m.channelName, formatPublished(m)]
+      .filter(Boolean)
+      .join(" ・ ");
     return m.images.map((image) => ({ ...image, postTitle: title, caption }));
   };
+  // 本編以外の画像は、まとまり全体 → 日程の順に分けて並べる（日程の素材が無ければ分けない）
+  const groups = [
+    { key: "whole", label: "全体", items: others.filter((m) => m.scheduleId === null) },
+    ...detail.children.map((c) => ({
+      key: c.id,
+      label: scheduleLabel(c.id),
+      items: others.filter((m) => m.scheduleId === c.id),
+    })),
+  ]
+    .map((g) => ({ ...g, images: g.items.flatMap(imagesOf) }))
+    .filter((g) => g.images.length > 0);
+  const grouped = groups.some((g) => g.key !== "whole");
   // 大きく開く画像の並び（本編の画像を先に、その後にほかの素材の画像）
   const mainImages = main.flatMap(imagesOf);
-  const otherImages = others.flatMap(imagesOf);
+  const otherImages = groups.flatMap((g) => g.images);
   const gallery: GalleryImage[] = [...mainImages, ...otherImages];
   const otherMedia = others.flatMap((m) =>
-    m.media.map((media) => ({ media, title: m.title?.trim() || "（題名なし）" })),
+    m.media.map((media) => ({
+      media,
+      title: m.title?.trim() || "（題名なし）",
+      scheduleLabel: m.scheduleLabel,
+    })),
   );
   // 素材として紐付いていない出典の URL（素材の URL と同じものは、出典の記事の方に出す）
-  const materialUrls = new Set(detail.materials.flatMap((m) => (m.url ? [m.url] : [])));
+  const materialUrls = new Set(all.flatMap((m) => (m.url ? [m.url] : [])));
   const otherSources = detail.sources.filter((s) => !materialUrls.has(s.url));
   const isSchedule = Boolean(detail.parentId);
 
@@ -163,8 +201,12 @@ function EventView({ detail }: { detail: EventDetail }) {
             // この素材の画像が、大きく開く画像の並びの何枚目から始まるか
             const offset = main.slice(0, i).reduce((n, x) => n + x.images.length, 0);
             return (
-              <div key={m.postId ?? `${m.url ?? ""}-${i}`} className="event-main-item">
+              <div
+                key={`${m.scheduleId ?? ""}-${m.postId ?? m.url ?? ""}-${i}`}
+                className="event-main-item"
+              >
                 <p className="event-main-title">
+                  {m.scheduleLabel && <span className="tag">{m.scheduleLabel}</span>}
                   {m.postId ? <Link to={`/posts/${m.postId}`}>{title}</Link> : <span>{title}</span>}
                   <span className="quiet">
                     {[m.channelName, date].filter(Boolean).join(" ・ ")}
@@ -193,8 +235,12 @@ function EventView({ detail }: { detail: EventDetail }) {
         <section className="event-view-section" aria-labelledby="event-view-media">
           <h3 id="event-view-media">動画・音声（{otherMedia.length} 件）</h3>
           <div className="event-media-list">
-            {otherMedia.map(({ media, title }) => (
-              <StoredMedia key={media.assetId} media={media} title={title} />
+            {otherMedia.map(({ media, title, scheduleLabel: label }) => (
+              <StoredMedia
+                key={media.assetId}
+                media={media}
+                title={label ? `${label} ${title}` : title}
+              />
             ))}
           </div>
         </section>
@@ -205,6 +251,21 @@ function EventView({ detail }: { detail: EventDetail }) {
           <h3 id="event-view-images">画像（{otherImages.length} 枚）</h3>
           {otherImages.length === 0 ? (
             <p className="quiet">紐付いている素材に画像はありません。</p>
+          ) : grouped ? (
+            // まとまり全体と日程ごとに分けて並べる
+            groups.map((g, i) => {
+              const offset =
+                mainImages.length + groups.slice(0, i).reduce((n, x) => n + x.images.length, 0);
+              return (
+                <div key={g.key} className="event-image-group">
+                  <h4>
+                    {g.label}
+                    <span className="quiet">（{g.images.length} 枚）</span>
+                  </h4>
+                  <GalleryGrid images={g.images} onOpen={(index) => setViewing(offset + index)} />
+                </div>
+              );
+            })
           ) : (
             <GalleryGrid
               images={otherImages}
@@ -215,22 +276,21 @@ function EventView({ detail }: { detail: EventDetail }) {
       )}
 
       <section className="event-view-section" aria-labelledby="event-view-sources">
-        <h3 id="event-view-sources">
-          出典の記事（{detail.materials.length + otherSources.length} 件）
-        </h3>
-        {detail.materials.length === 0 && otherSources.length === 0 ? (
+        <h3 id="event-view-sources">出典の記事（{all.length + otherSources.length} 件）</h3>
+        {all.length === 0 && otherSources.length === 0 ? (
           <p className="quiet">
             出典はまだありません。
             {viewer.canWork && "「編集」から出典の URL を足すか、素材を紐付けます。"}
           </p>
         ) : (
           <ul className="event-sources">
-            {detail.materials.map((m, i) => {
+            {all.map((m, i) => {
               const title = m.title?.trim() || "（題名なし）";
               const date = formatPublished(m);
               return (
-                <li key={m.postId ?? `${m.url ?? ""}-${i}`}>
+                <li key={`${m.scheduleId ?? ""}-${m.postId ?? m.url ?? ""}-${i}`}>
                   <span className="event-material-channel">{m.channelName}</span>
+                  {m.scheduleLabel && <span className="tag">{m.scheduleLabel}</span>}
                   {m.role === "part_of" && <span className="tag tag-main">本編</span>}
                   {m.postId ? (
                     <Link to={`/posts/${m.postId}`} className="event-material-title">

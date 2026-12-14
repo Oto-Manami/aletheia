@@ -385,6 +385,63 @@ describe("出来事を作る・直す", () => {
       expect((await ctx.call("POST", `/events/${single}/delete`, {}, owner)).status).toBe(200);
     }));
 
+  it("日程を持つまとまりは、日程に紐付いた素材もまとめて返す（まとまりにも紐付いた投稿は除く）", () =>
+    withApi(async (ctx) => {
+      const owner = await participant(ctx);
+      const make = async (body: Record<string, unknown>) =>
+        (await json<{ id: string }>(ctx.call("POST", "/events", { ...base, ...body }, owner))).id;
+      const parent = await make({ kind: "meet_greet", title: "試験のミーグリ" });
+      const day1 = await make({
+        kind: "meet_greet",
+        parent_id: parent,
+        title: "試験のミーグリ 3/1",
+      });
+      const day2 = await make({
+        kind: "meet_greet",
+        parent_id: parent,
+        title: "試験のミーグリ 3/2",
+      });
+      const { rows: posts } = await ctx.c.query<{ id: string; external_id: string }>(
+        `with ch as (
+           insert into public.channels (key, name, kind, availability, item_unit, classification)
+           values ('web:test_report', '試験のレポ', 'web', 'free', 'post', 'public') returning id
+         )
+         insert into public.posts (channel_id, external_id, title, classification)
+         select ch.id, x, '試験のレポ ' || x, 'public' from ch, unnest(array['R1', 'R2', 'R3']) as x
+         returning id, external_id`,
+      );
+      const post = (x: string) => posts.find((p) => p.external_id === x)!.id;
+      const link = (postId: string, eventId: string) =>
+        ctx.c.query(
+          `insert into public.links (from_type, from_id, to_type, to_id, role, classification)
+           values ('post', $1, 'event', $2, 'about', 'public')`,
+          [postId, eventId],
+        );
+      await link(post("R1"), day1);
+      await link(post("R2"), day2);
+      // まとまりにも日程にも紐付いた投稿は、まとまりの素材として 1 回だけ出す
+      await link(post("R3"), parent);
+      await link(post("R3"), day2);
+      const detail = await json<{
+        materials: { post_id: string }[];
+        schedule_materials: { post_id: string; event_id: string }[];
+      }>(ctx.call("GET", `/events/${parent}`, undefined, owner));
+      expect(detail.materials.map((m) => m.post_id)).toEqual([post("R3")]);
+      expect(detail.schedule_materials.map((m) => [m.event_id, m.post_id]).sort()).toEqual(
+        [
+          [day1, post("R1")],
+          [day2, post("R2")],
+        ].sort(),
+      );
+      // 日程の画面（読むのはまとまりの画面）では、日程の素材だけ
+      const child = await json<{
+        materials: { post_id: string }[];
+        schedule_materials: unknown[];
+      }>(ctx.call("GET", `/events/${day2}`, undefined, owner));
+      expect(child.materials.map((m) => m.post_id).sort()).toEqual([post("R2"), post("R3")].sort());
+      expect(child.schedule_materials).toEqual([]);
+    }));
+
   it("保存済みのニュースを、後から別の出来事にも素材として紐付け、外せる。閲覧者はできない", () =>
     withApi(async (ctx) => {
       const worker = await participant(ctx);

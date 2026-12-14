@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Ctx } from "../src/context.tsx";
 import { routes } from "../src/routes.tsx";
 import { DemoSource } from "../src/source/demo.ts";
-import { type EventMaterial, SourceError } from "../src/source/types.ts";
+import { type EventDetail, type EventMaterial, SourceError } from "../src/source/types.ts";
 
 afterEach(cleanup);
 
@@ -37,12 +37,13 @@ function material(over: Partial<EventMaterial>): EventMaterial {
 async function open(
   materials: EventMaterial[],
   media?: (assetId: string) => Promise<{ url: string; release: () => void }>,
+  extra: Partial<EventDetail> = {},
 ) {
   const source = new DemoSource(0);
   const { items } = await source.listEvents({});
   const id = items[0]!.id;
   const base = await source.getEvent(id);
-  vi.spyOn(source, "getEvent").mockResolvedValue({ ...base, materials });
+  vi.spyOn(source, "getEvent").mockResolvedValue({ ...base, materials, ...extra });
   if (media) Object.assign(source, { assetMedia: media });
   const router = createMemoryRouter(routes, { initialEntries: [`/events/${id}`] });
   render(
@@ -132,5 +133,64 @@ describe("出来事の本編", () => {
         .getAttribute("href"),
     ).toBe("https://drive.example/a1");
     expect(screen.getByRole("heading", { name: "画像（0 枚）" })).toBeTruthy();
+  });
+});
+
+describe("日程の素材をまとまりで総覧する", () => {
+  const child = (id: string, startsOn: string): EventDetail["children"][number] => ({
+    id,
+    kind: "meet_greet",
+    title: `架空のミーグリ ${startsOn}`,
+    startsOn,
+    endsOn: null,
+    startsAt: null,
+    datePrecision: "day",
+    venueName: null,
+    part: null,
+    subjectStatus: null,
+  });
+  const image = (id: string) => ({ assetId: id, fileAssetId: id, previewUrl: `blob:${id}` });
+
+  it("まとまり全体と日程ごとに画像を分けて並べ、出典の記事に日程を添える", async () => {
+    await open(
+      [material({ postId: "whole", title: "架空の開催決定", images: [image("w1")] })],
+      undefined,
+      {
+        kind: "meet_greet",
+        children: [child("d1", "2026-03-01"), child("d2", "2026-03-02")],
+        scheduleMaterials: [
+          {
+            ...material({
+              postId: "r1",
+              title: "架空のレポ 1 日目",
+              images: [image("a"), image("b")],
+            }),
+            eventId: "d1",
+          },
+          {
+            ...material({ postId: "r2", title: "架空のレポ 2 日目", images: [image("c")] }),
+            eventId: "d2",
+          },
+        ],
+      },
+    );
+    const images = screen.getByRole("region", { name: /^画像/ });
+    expect(within(images).getByRole("heading", { name: /^画像（4 枚）/ })).toBeTruthy();
+    const headings = within(images)
+      .getAllByRole("heading", { level: 4 })
+      .map((h) => h.textContent);
+    expect(headings).toEqual(["全体（1 枚）", "2026年3月1日（2 枚）", "2026年3月2日（1 枚）"]);
+    const sources = screen.getByRole("region", { name: /出典の記事（\d+ 件）/ });
+    expect(within(sources).getByText("2026年3月1日")).toBeTruthy();
+    expect(within(sources).getByRole("link", { name: "架空のレポ 2 日目" })).toBeTruthy();
+  });
+
+  it("日程の素材が無ければ、これまでどおり分けずに並べる", async () => {
+    await open([material({ title: "架空の記事", images: [image("w1")] })], undefined, {
+      children: [child("d1", "2026-03-01")],
+      scheduleMaterials: [],
+    });
+    const images = screen.getByRole("region", { name: /^画像/ });
+    expect(within(images).queryAllByRole("heading", { level: 4 })).toHaveLength(0);
   });
 });
