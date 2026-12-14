@@ -230,6 +230,90 @@ export function userIdOf(actor: Actor): string | null {
 }
 
 /** 出来事を指しているもの（素材の紐付け・取り込みの下書き・下の出来事）の数 */
+/**
+ * 出来事に紐付いた素材（投稿）。ids の出来事それぞれについて、投稿ごとに 1 行（本体を優先）。投稿の日時の順
+ */
+async function materialsOf(db: Kysely<DB>, ids: string[]) {
+  if (ids.length === 0) return [];
+  const { rows } = await sql<{
+    post_id: string;
+    title: string | null;
+    url: string | null;
+    published_at: string | null;
+    published_date: string | null;
+    channel_name: string;
+    channel_kind: string;
+    role: string;
+    images: { asset_id: string; file_asset_id: string | null }[];
+    media: {
+      asset_id: string;
+      media_type: "video" | "audio";
+      mime_type: string | null;
+      duration_ms: number | null;
+      byte_size: number | null;
+      has_poster: boolean;
+      provider: string;
+      storage_key: string;
+    }[];
+    event_id: string;
+  }>`
+      select distinct on (l.to_id, p.id)
+        l.to_id as event_id, p.id as post_id, public.display_title(p) as title, p.url, p.published_at, p.published_date,
+        ch.name as channel_name, ch.kind as channel_kind, l.role,
+        -- 投稿の画像の素材（並び順）。原本を保存している素材（記録だけの素材は、同じ画像を保存している素材）
+        coalesce((
+          select json_agg(json_build_object(
+            'asset_id', a.id,
+            'file_asset_id', case
+              when exists (
+                select 1 from public.asset_files f where f.asset_id = a.id and f.variant = 'original'
+              ) then a.id
+              else (
+                select b.id from public.assets b
+                join public.asset_files bf on bf.asset_id = b.id and bf.variant = 'original'
+                where a.sha256 is not null and b.sha256 = a.sha256 and b.media_type = 'image'
+                limit 1
+              )
+            end
+          ) order by a.position nulls last, a.created_at)
+          from public.assets a
+          where a.post_id = p.id and a.media_type = 'image'
+        ), '[]'::json) as images,
+        -- 投稿の動画・音声の素材（原本を保存しているもの。並び順）。表紙の画像（variant = preview）があれば縮めた
+        -- 画像を出す
+        coalesce((
+          select json_agg(json_build_object(
+            'asset_id', a.id,
+            'media_type', a.media_type,
+            'mime_type', a.mime_type,
+            'duration_ms', a.duration_ms,
+            'byte_size', f.byte_size,
+            'has_poster', exists (
+              select 1 from public.asset_files pf where pf.asset_id = a.id and pf.variant = 'preview'
+            ),
+            'provider', f.provider,
+            'storage_key', f.storage_key
+          ) order by a.position nulls last, a.created_at)
+          from public.assets a
+          join public.asset_files f on f.asset_id = a.id and f.variant = 'original'
+          where a.post_id = p.id and a.media_type in ('video', 'audio')
+        ), '[]'::json) as media
+      from public.links l
+      join public.posts p
+        on (l.from_type = 'post' and p.id = l.from_id)
+        or (l.from_type = 'asset' and p.id = (select a.post_id from public.assets a where a.id = l.from_id))
+      join public.channels ch on ch.id = p.channel_id
+      where l.to_type = 'event' and l.to_id = any(${ids}::uuid[]) and l.review_state = 'accepted'
+      -- 同じ投稿が本体（part_of）と告知・記録の両方で紐付いていれば、本体として見せる（決定記録 0083）
+      order by l.to_id, p.id, (l.role = 'part_of') desc
+    `.execute(db);
+  return rows.sort((a, b) =>
+    String(a.published_at ?? a.published_date ?? "").localeCompare(
+      String(b.published_at ?? b.published_date ?? ""),
+    ),
+  );
+}
+
 async function usageOf(db: Kysely<DB>, eventId: string) {
   const [links, drafts, children] = await Promise.all([
     sql<{ n: string }>`
@@ -702,81 +786,15 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       .orderBy("c.created_at")
       .execute();
     // この出来事に紐付いた素材（ニュース・ブログなど）。投稿から、または投稿の中の素材から紐付いたもの
-    const { rows: materials } = await sql<{
-      post_id: string;
-      title: string | null;
-      url: string | null;
-      published_at: string | null;
-      published_date: string | null;
-      channel_name: string;
-      channel_kind: string;
-      role: string;
-      images: { asset_id: string; file_asset_id: string | null }[];
-      media: {
-        asset_id: string;
-        media_type: "video" | "audio";
-        mime_type: string | null;
-        duration_ms: number | null;
-        byte_size: number | null;
-        has_poster: boolean;
-        provider: string;
-        storage_key: string;
-      }[];
-    }>`
-      select distinct on (p.id)
-        p.id as post_id, public.display_title(p) as title, p.url, p.published_at, p.published_date,
-        ch.name as channel_name, ch.kind as channel_kind, l.role,
-        -- 投稿の画像の素材（並び順）。原本を保存している素材（記録だけの素材は、同じ画像を保存している素材）
-        coalesce((
-          select json_agg(json_build_object(
-            'asset_id', a.id,
-            'file_asset_id', case
-              when exists (
-                select 1 from public.asset_files f where f.asset_id = a.id and f.variant = 'original'
-              ) then a.id
-              else (
-                select b.id from public.assets b
-                join public.asset_files bf on bf.asset_id = b.id and bf.variant = 'original'
-                where a.sha256 is not null and b.sha256 = a.sha256 and b.media_type = 'image'
-                limit 1
-              )
-            end
-          ) order by a.position nulls last, a.created_at)
-          from public.assets a
-          where a.post_id = p.id and a.media_type = 'image'
-        ), '[]'::json) as images,
-        -- 投稿の動画・音声の素材（原本を保存しているもの。並び順）。表紙の画像（variant = preview）があれば縮めた
-        -- 画像を出す
-        coalesce((
-          select json_agg(json_build_object(
-            'asset_id', a.id,
-            'media_type', a.media_type,
-            'mime_type', a.mime_type,
-            'duration_ms', a.duration_ms,
-            'byte_size', f.byte_size,
-            'has_poster', exists (
-              select 1 from public.asset_files pf where pf.asset_id = a.id and pf.variant = 'preview'
-            ),
-            'provider', f.provider,
-            'storage_key', f.storage_key
-          ) order by a.position nulls last, a.created_at)
-          from public.assets a
-          join public.asset_files f on f.asset_id = a.id and f.variant = 'original'
-          where a.post_id = p.id and a.media_type in ('video', 'audio')
-        ), '[]'::json) as media
-      from public.links l
-      join public.posts p
-        on (l.from_type = 'post' and p.id = l.from_id)
-        or (l.from_type = 'asset' and p.id = (select a.post_id from public.assets a where a.id = l.from_id))
-      join public.channels ch on ch.id = p.channel_id
-      where l.to_type = 'event' and l.to_id = ${id.data} and l.review_state = 'accepted'
-      -- 同じ投稿が本体（part_of）と告知・記録の両方で紐付いていれば、本体として見せる（決定記録 0083）
-      order by p.id, (l.role = 'part_of') desc
-    `.execute(db);
-    materials.sort((a, b) =>
-      String(a.published_at ?? a.published_date ?? "").localeCompare(
-        String(b.published_at ?? b.published_date ?? ""),
-      ),
+    const materials = await materialsOf(db, [id.data]);
+    // 日程を持つまとまりは、日程に紐付いた素材もまとめて返す（まとまりの画面で総覧する）。まとまり自体にも
+    // 紐付いている投稿は、まとまりの素材として出すので除く
+    const scheduleIds = (SCHEDULE_PARENT_KINDS as readonly string[]).includes(event.kind)
+      ? children.filter((ch) => ch.kind !== "episode").map((ch) => ch.id)
+      : [];
+    const own = new Set(materials.map((m) => m.post_id));
+    const scheduleMaterials = (await materialsOf(db, scheduleIds)).filter(
+      (m) => !own.has(m.post_id),
     );
     // 中身の並び（セットリストの曲など）。素材が紐付いている行は、画面で外せないことを示す
     const items = await db
@@ -805,6 +823,8 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
       children,
       items,
       materials,
+      // 日程に紐付いた素材（event_id がその日程。決定記録 0034・0060）
+      schedule_materials: scheduleMaterials,
       usage,
       can_delete: deletable && mayDelete(c.get("actor"), event.created_by),
     });

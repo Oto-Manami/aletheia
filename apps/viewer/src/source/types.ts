@@ -523,6 +523,11 @@ export interface EventDetail {
   usage: { links: number; drafts: number; children: number };
   /** この出来事に紐付いた素材（ニュース・ブログなど。出典として見せる） */
   materials: EventMaterial[];
+  /**
+   * 日程（まとまりの各日・各部）に紐付いた素材。まとまりの画面で総覧する（eventId はその日程）。
+   * まとまり自体にも紐付いている投稿は materials に入れ、ここには入れない
+   */
+  scheduleMaterials?: (EventMaterial & { eventId: string })[];
   /** 中身の並び（セットリストの曲など） */
   items: EventItemView[];
 }
