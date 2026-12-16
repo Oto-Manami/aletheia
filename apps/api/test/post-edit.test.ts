@@ -108,6 +108,27 @@ describe("取り込んだ投稿の編集", () => {
       expect(rows[0]).toEqual({ asset: "private", text: "private" });
     }));
 
+  it("有料・無料は、情報源と同じなら持たない（情報源に従う）。違えば持つ", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      const availability = async () =>
+        (
+          await ctx.c.query<{ availability: string | null }>(
+            "select availability from public.posts where id = $1",
+            [d.freePost.post],
+          )
+        ).rows[0]?.availability;
+      const edit = await open(ctx, d.freePost.post);
+      edit.draft.post.availability = "free";
+      expect((await ctx.call("POST", `/posts/${d.freePost.post}/edit`, edit)).status).toBe(200);
+      expect(await availability()).toBeNull();
+
+      const again = await open(ctx, d.freePost.post);
+      again.draft.post.availability = "paid";
+      expect((await ctx.call("POST", `/posts/${d.freePost.post}/edit`, again)).status).toBe(200);
+      expect(await availability()).toBe("paid");
+    }));
+
   it("開いた後にほかで変わっていたら断る", () =>
     withApi(async (ctx) => {
       const d = await seed(ctx.c);

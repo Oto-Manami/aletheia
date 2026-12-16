@@ -3,8 +3,9 @@
 // 無料の情報源（公式ブログなど）の投稿は、公開・無料が決まっているので選ばせない。変えたいときは
 // 「詳しく見る・直す」から変える。
 
-import type { DraftInput } from "@aletheia/intake/draft";
+import { type Availability, type DraftInput, postAvailability } from "@aletheia/intake/draft";
 import { Check, X } from "lucide-react";
+import { AVAILABILITY_LABELS } from "../format.ts";
 import {
   appearsOf,
   authorsOf,
@@ -46,10 +47,14 @@ export function RecordPanel({
   for (const ref of photos) {
     for (const p of appearsOf(draft, ref)) appears.set(p, (appears.get(p) ?? 0) + 1);
   }
+  // 承認したときの有料・無料（情報源と同じ・人が選んでいない無料は、情報源に従う）
+  const availability = channelAvailability
+    ? (postAvailability(draft.post, channelAvailability as Availability) ?? channelAvailability)
+    : (draft.post.availability ?? null);
   const fixedPublic =
     channelAvailability === "free" &&
     draft.post.classification === "public" &&
-    (draft.post.availability ?? "free") === "free";
+    availability === "free";
 
   return (
     <section className="record" aria-labelledby="record-title">
@@ -137,7 +142,7 @@ export function RecordPanel({
           ) : (
             <>
               {draft.post.classification === "public" ? "公開" : "非公開"}
-              {draft.post.availability === "paid" && "・有料"}
+              {availability && availability !== "free" && `・${AVAILABILITY_LABELS[availability]}`}
             </>
           )}
         </dd>

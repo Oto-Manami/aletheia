@@ -522,6 +522,7 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
               source={source}
               readOnly={readOnly}
               onLabel={(ref) => setLabels((prev) => new Map(prev).set(ref.id, ref.label))}
+              channelAvailability={detail.channelAvailability}
             />
           </details>
         </div>

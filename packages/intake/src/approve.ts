@@ -5,7 +5,7 @@
 import type { Database } from "@aletheia/db/client";
 import type { DB, Origin } from "@aletheia/db/database";
 import { sql, type Transaction } from "kysely";
-import { type Draft, draftSchema } from "./draft.ts";
+import { type Draft, draftSchema, postAvailability } from "./draft.ts";
 import { archiveSubjectIds, onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
 import { recordImagePair, registerSimilarPairs } from "./similar.ts";
 
@@ -433,6 +433,11 @@ export async function approveIntakeIn(
     .executeTakeFirst();
   const mode: ApproveResult["mode"] = existing ? "supplemented" : "created";
 
+  const channel = await trx
+    .selectFrom("channels")
+    .select("availability")
+    .where("id", "=", intake.channel_id)
+    .executeTakeFirstOrThrow();
   const postFields = {
     title: draft.post.title ?? null,
     published_at: draft.post.published_at ?? null,
@@ -440,7 +445,8 @@ export async function approveIntakeIn(
     published_date_precision: draft.post.published_date_precision ?? null,
     url: draft.post.url ?? null,
     archived_url: draft.post.archived_url ?? null,
-    availability: draft.post.availability ?? null,
+    // 情報源と同じなら持たない。経路の既定値では有料を無料に広げない
+    availability: postAvailability(draft.post, channel.availability),
   };
 
   let postId: string;

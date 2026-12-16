@@ -165,7 +165,13 @@ export const draftSchema = z
       published_date_precision: datePrecision.optional(),
       url: z.url().optional(),
       archived_url: z.url().optional(),
+      /** 情報源の既定と違うときだけ投稿に持つ（postAvailability） */
       availability: z.enum(["free", "paid", "mixed"]).optional(),
+      /**
+       * 有料・無料を承認の画面で人が選んだ印。有料の情報源の投稿を無料に広げるのは、これがあるときだけ。
+       * 取り込みの経路（/intake）から届いた値は捨てる
+       */
+      availability_confirmed: z.literal(true).optional(),
       /** 投稿の公開区分。素材・紐付け・言明は、指定が無ければこれを引き継ぐ */
       classification,
     }),
@@ -209,3 +215,29 @@ export const draftSchema = z
 
 export type Draft = z.output<typeof draftSchema>;
 export type DraftInput = z.input<typeof draftSchema>;
+
+export type Availability = "free" | "paid" | "mixed";
+
+/**
+ * 投稿に持つ有料・無料。情報源の既定と同じなら持たない（null = 情報源に従う。後から情報源を直すと
+ * 投稿も従う）。有料・一部有料の情報源の投稿を無料に広げるのは、承認の画面で人が選んだときだけ。
+ * 経路の既定値では広げない（公開用の書き出しに有料の素材が出ないように。設計書 データモデル 1 章）
+ */
+export function postAvailability(
+  post: { availability?: Availability | undefined; availability_confirmed?: true | undefined },
+  channelAvailability: Availability,
+): Availability | null {
+  const value = post.availability;
+  if (!value || value === channelAvailability) return null;
+  if (value === "free" && !post.availability_confirmed) return null;
+  return value;
+}
+
+/** 取り込みの経路から届いた下書きから、人が承認の画面で付ける印を外す（機械は人の選択を名乗れない） */
+export function withoutReviewerMarks(draft: unknown): unknown {
+  const post = (draft as { post?: unknown } | null)?.post;
+  if (!post || typeof post !== "object" || !("availability_confirmed" in post)) return draft;
+  const rest: Record<string, unknown> = { ...(post as Record<string, unknown>) };
+  delete rest["availability_confirmed"];
+  return { ...(draft as object), post: rest };
+}
