@@ -177,4 +177,32 @@ describe("楽曲の画面", () => {
       expect(a.id).not.toBe(b.id);
       expect(c).toMatchObject({ id: b.id, created: false });
     }));
+
+  it("作品以外は、細かい種類を指定しても同じ名前があればそれを返す", () =>
+    withApi(async (ctx) => {
+      const token = await admin(ctx);
+      const a = await json<{ id: string; created: boolean }>(
+        ctx.call(
+          "POST",
+          "/entities",
+          { type: "person", canonical_name: "架空 三郎", classification: "public" },
+          token,
+        ),
+      );
+      const b = await json<{ id: string; created: boolean }>(
+        ctx.call(
+          "POST",
+          "/entities",
+          {
+            type: "person",
+            subtype: "member",
+            canonical_name: "架空 三郎",
+            classification: "public",
+          },
+          token,
+        ),
+      );
+      expect(a.created).toBe(true);
+      expect(b).toMatchObject({ id: a.id, created: false });
+    }));
 });
