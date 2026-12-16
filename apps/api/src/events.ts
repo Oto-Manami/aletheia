@@ -1061,14 +1061,15 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
     const input = await parse(c.req.raw, entityInput);
     const userId = userIdOf(c.get("actor"));
     const result = await inTransaction(db, userId, async (trx) => {
-      // 同じ種類・同じ名前（正規化して比べる）があれば、新しく作らずにそれを返す。細かい種類を指定したときは、
-      // 細かい種類も同じものだけ（同じ名前の楽曲とシングルを別に持てるように。決定記録 0059）
+      // 同じ種類・同じ名前（正規化して比べる）があれば、新しく作らずにそれを返す。作品で細かい種類を指定した
+      // ときは、細かい種類も同じものだけ（同じ名前の楽曲とシングルを別に持てるように。決定記録 0059）。
+      // 作品以外は細かい種類が違っても同じもの（データベースの一意の索引と同じ判定）
       let same = trx
         .selectFrom("entities")
         .select(["id", "merged_into", "canonical_name"])
         .where("type", "=", input.type)
         .where(sql<boolean>`normalized_name = app.normalize_name(${input.canonical_name})`);
-      if (input.subtype) same = same.where("subtype", "=", input.subtype);
+      if (input.subtype && input.type === "work") same = same.where("subtype", "=", input.subtype);
       const existing = await same.orderBy("created_at").executeTakeFirst();
       if (existing) {
         return {
