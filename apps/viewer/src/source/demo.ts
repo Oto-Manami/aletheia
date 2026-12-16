@@ -500,10 +500,22 @@ export class DemoSource implements ArchiveSource {
     const counts = await this.menuCounts();
     const pending = this.intakes.filter((i) => i.state === "pending");
     const byChannel = new Map<string, number>();
-    const byMedia = new Map<string, number>();
+    const byMedia = new Map<string, { count: number; stored: number }>();
+    const subjectId = this.events.subjects()[0]?.id ?? null;
+    const writings = new Map<string, number>();
     for (const p of this.posts) {
       byChannel.set(p.channelName, (byChannel.get(p.channelName) ?? 0) + 1);
-      for (const a of p.assets) byMedia.set(a.mediaType, (byMedia.get(a.mediaType) ?? 0) + 1);
+      for (const a of p.assets) {
+        const m = byMedia.get(a.mediaType) ?? { count: 0, stored: 0 };
+        byMedia.set(a.mediaType, { count: m.count + 1, stored: m.stored + (a.stored ? 1 : 0) });
+      }
+      const hasBody = p.assets.some((a) => a.texts.some((t) => t.textType === "body"));
+      if (subjectId && this.authorOf(p) === subjectId && hasBody) {
+        // デモの投稿は情報源の種類を持たないので、同じ情報源の下書きの鍵から決める
+        const key = this.intakes.find((i) => i.channelName === p.channelName)?.channelKey;
+        const kind = (key && demoChannelKind(key)) ?? "other";
+        writings.set(kind, (writings.get(kind) ?? 0) + 1);
+      }
     }
     const dates = this.posts
       .map((p) => p.publishedAt?.slice(0, 10))
@@ -562,12 +574,17 @@ export class DemoSource implements ArchiveSource {
       },
       data: {
         posts: [...byChannel].map(([name, count]) => ({ channelId: name, name, kind: "", count })),
-        assets: [...byMedia].map(([mediaType, count]) => ({ mediaType, count })),
+        assets: [...byMedia].map(([mediaType, m]) => ({ mediaType, ...m })),
         events: stats.events,
         schedules: stats.schedules,
         people: stats.people,
         songs: stats.songs,
         postsRange: { oldest: dates[0] ?? null, newest: dates.at(-1) ?? null },
+        writings: subjectId
+          ? [...writings]
+              .map(([kind, count]) => ({ kind, count }))
+              .sort((a, b) => b.count - a.count)
+          : null,
       },
       recent: {
         days,
