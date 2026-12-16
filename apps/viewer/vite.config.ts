@@ -48,6 +48,8 @@ export default defineConfig(({ command, mode }) => {
       environment: "jsdom",
       include: ["test/**/*.test.{ts,tsx}"],
       setupFiles: ["test/setup.ts"],
+      // 画面を待つ時間（test/setup.ts の 5 秒）を何度か重ねても、テストが先に打ち切られないようにする
+      testTimeout: 20000,
     },
   };
 });
