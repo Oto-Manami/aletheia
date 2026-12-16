@@ -54,12 +54,19 @@ const DASHBOARD: Dashboard = {
       { channelId: "ch1", name: "架空のブログ", kind: "blog", count: 120 },
       { channelId: "ch2", name: "架空のニュース", kind: "web", count: 30 },
     ],
-    assets: [{ mediaType: "image", count: 900 }],
+    assets: [
+      { mediaType: "image", count: 900, stored: 870 },
+      { mediaType: "video", count: 12, stored: 10 },
+    ],
     events: [{ kind: "live", count: 4 }],
     schedules: 20,
     people: 15,
     songs: 170,
     postsRange: { oldest: "2025-03-11", newest: "2026-11-16" },
+    writings: [
+      { kind: "blog", count: 110 },
+      { kind: "message", count: 30 },
+    ],
   },
   recent: {
     days: Array.from({ length: 7 }, (_, k) => ({
@@ -126,6 +133,17 @@ describe("ダッシュボード", () => {
     expect(within(data).getByText("日程 20")).toBeTruthy();
     expect(within(data).getByText("投稿の期間: 2025/03/11 〜 2026/11/16")).toBeTruthy();
     expect(within(data).getByText("架空のニュース")).toBeTruthy();
+    // 保存している画像・動画（原本を手元に持っている数）と、本人が書いた文章（Issue #178）
+    const stat = (label: string) =>
+      within(data).getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(stat("保存している画像")).toBe("870");
+    expect(stat("保存している動画")).toBe("10");
+    expect(stat("本人が書いた文章")).toBe("140");
+    const writings = within(data)
+      .getByText("本人が書いた文章（情報源の種類ごと）")
+      .closest("figure") as HTMLElement;
+    expect(within(writings).getByText("ブログ")).toBeTruthy();
+    expect(within(writings).getByText("トーク")).toBeTruthy();
     const recent = screen.getByRole("region", { name: "最近の動き" });
     expect(within(recent).getByText("この 7 日間に承認した投稿: 21 件")).toBeTruthy();
     expect(within(recent).getByRole("link", { name: "架空の新しい投稿" })).toBeTruthy();

@@ -16,12 +16,13 @@ interface Dashboard {
   };
   data: {
     posts: { name: string; count: number }[];
-    assets: { media_type: string; count: number }[];
+    assets: { media_type: string; count: number; stored: number }[];
     events: { kind: string; count: number }[];
     schedules: number;
     people: number;
     songs: number;
     posts_range: { oldest: string | null; newest: string | null };
+    writings: { kind: string; count: number }[] | null;
   };
   recent: {
     days: { date: string; approved: number; rejected: number; discarded: number }[];
@@ -157,6 +158,81 @@ describe("ダッシュボード", () => {
       expect(kind(after, "episode") - kind(before, "episode")).toBe(1);
       expect(after.data.posts.map((p) => p.name)).toContain("テスト SNS");
       expect(after.recent.days).toHaveLength(7);
+    }));
+
+  it("保存している画像・動画の数と、本人が書いた文章の数を、情報源の種類ごとに返す", () =>
+    withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      // 蓄積対象がいなければ、本人が書いた文章は数えない
+      expect((await dashboard(ctx)).data.writings).toBeNull();
+      const subject = (
+        await one<{ id: string }>(
+          ctx,
+          `insert into public.entities (type, subtype, canonical_name, attributes, classification)
+           values ('person', 'member', '試験 蓄積', '{"archive_subject": true}', 'public') returning id`,
+        )
+      ).id;
+      const before = await dashboard(ctx);
+      const storedOf = (r: Dashboard, media: string) =>
+        r.data.assets.find((a) => a.media_type === media)?.stored ?? 0;
+
+      // 本人が書いた本文のある投稿 1 件（無料の情報源 = SNS）と、本文の無い投稿 1 件
+      const withBody = await one<{ id: string }>(
+        ctx,
+        `insert into public.posts (channel_id, external_id, classification)
+         values ($1, 'w1', 'public') returning id`,
+        [d.freeChannel],
+      );
+      const bodyAsset = await one<{ id: string }>(
+        ctx,
+        `insert into public.assets (post_id, position, media_type) values ($1, 1, 'text') returning id`,
+        [withBody.id],
+      );
+      await ctx.c.query(
+        "insert into public.asset_texts (asset_id, text_type, content) values ($1, 'body', '架空の本文')",
+        [bodyAsset.id],
+      );
+      const noBody = await one<{ id: string }>(
+        ctx,
+        `insert into public.posts (channel_id, external_id, classification)
+         values ($1, 'w2', 'public') returning id`,
+        [d.freeChannel],
+      );
+      for (const post of [withBody.id, noBody.id]) {
+        await ctx.c.query(
+          `insert into public.links (from_type, from_id, to_type, to_id, role)
+           values ('post', $1, 'entity', $2, 'author')`,
+          [post, subject],
+        );
+      }
+      // 画像 2 枚のうち、原本を保存しているのは 1 枚
+      const images = [];
+      for (const [n, sha] of [
+        [1, "c".repeat(64)],
+        [2, "d".repeat(64)],
+      ] as const) {
+        images.push(
+          await one<{ id: string }>(
+            ctx,
+            `insert into public.assets (post_id, position, media_type, sha256)
+             values ($1, $2, 'image', $3) returning id`,
+            [noBody.id, n, sha],
+          ),
+        );
+      }
+      await ctx.c.query(
+        `insert into public.asset_files (asset_id, variant, provider, storage_key, sha256, byte_size)
+         values ($1, 'original', 'drive', 'f1', $2, 10)`,
+        [images[0]!.id, "c".repeat(64)],
+      );
+
+      const after = await dashboard(ctx);
+      expect(after.data.writings).toEqual([{ kind: "sns", count: 1 }]);
+      expect(storedOf(after, "image") - storedOf(before, "image")).toBe(1);
+      expect(
+        (after.data.assets.find((a) => a.media_type === "image")?.count ?? 0) -
+          (before.data.assets.find((a) => a.media_type === "image")?.count ?? 0),
+      ).toBe(2);
     }));
 
   it("閲覧者には、やることを返さない。ログインなしには何も返さない", () =>

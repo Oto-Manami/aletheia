@@ -211,18 +211,25 @@ async function tasksOf(db: Database, subjectId: string | null) {
   };
 }
 
-async function dataOf(db: Database) {
-  const [posts, assets, events, entities, range] = await Promise.all([
+async function dataOf(db: Database, subjectId: string | null) {
+  const [posts, assets, events, entities, range, writings] = await Promise.all([
     rows<{ id: string; name: string; kind: string; n: string }>(
       db,
       sql`select ch.id, ch.name, ch.kind, count(p.id) as n
         from public.channels ch join public.posts p on p.channel_id = ch.id
         group by ch.id order by count(p.id) desc, ch.name`,
     ),
-    rows<{ media_type: string; n: string }>(
+    // 原本を手元に持っている数（原本を保存する素材で、原本のファイルの記録があるもの。Issue #178）
+    rows<{ media_type: string; n: string; stored: string }>(
       db,
-      sql`select media_type::text, count(*) as n from public.assets
-        group by media_type order by count(*) desc`,
+      sql`select a.media_type::text, count(*) as n,
+          count(*) filter (
+            where a.file_policy = 'stored'
+              and exists (select 1 from public.asset_files f
+                          where f.asset_id = a.id and f.variant = 'original')
+          ) as stored
+        from public.assets a
+        group by a.media_type order by count(*) desc`,
     ),
     rows<{ kind: string; schedule: boolean; n: string }>(
       db,
@@ -243,15 +250,37 @@ async function dataOf(db: Database) {
           max(published_on)::text as newest
         from public.posts`,
     ),
+    // 本人が書いた文章: 本人が書いた人（author）の投稿のうち、本文（body）を持つもの。情報源の種類ごと（Issue #178）
+    subjectId
+      ? rows<{ kind: string; n: string }>(
+          db,
+          sql`select ch.kind, count(*) as n
+            from public.posts p join public.channels ch on ch.id = p.channel_id
+            where exists (select 1 from public.links l
+                          where l.from_type = 'post' and l.from_id = p.id and l.to_type = 'entity'
+                            and l.to_id = ${subjectId} and l.role = 'author'
+                            and l.review_state = 'accepted')
+              and exists (select 1 from public.assets a
+                          join public.asset_texts t on t.asset_id = a.id
+                          where a.post_id = p.id and t.text_type = 'body')
+            group by ch.kind order by count(*) desc, ch.kind`,
+        )
+      : Promise.resolve(null),
   ]);
   return {
     posts: posts.map((p) => ({ channel_id: p.id, name: p.name, kind: p.kind, count: num(p.n) })),
-    assets: assets.map((a) => ({ media_type: a.media_type, count: num(a.n) })),
+    assets: assets.map((a) => ({
+      media_type: a.media_type,
+      count: num(a.n),
+      stored: num(a.stored),
+    })),
     events: events.filter((e) => !e.schedule).map((e) => ({ kind: e.kind, count: num(e.n) })),
     schedules: events.filter((e) => e.schedule).reduce((n, e) => n + num(e.n), 0),
     people: num(entities[0]?.people),
     songs: num(entities[0]?.songs),
     posts_range: { oldest: range[0]?.oldest ?? null, newest: range[0]?.newest ?? null },
+    // 蓄積対象の人物がいなければ null
+    writings: writings && writings.map((w) => ({ kind: w.kind, count: num(w.n) })),
   };
 }
 
@@ -302,7 +331,7 @@ export function registerDashboardRoutes(app: Hono<AuthEnv>, db: Database): void 
     const subject = await archiveSubject(db);
     const [tasks, data, recent] = await Promise.all([
       canWork ? tasksOf(db, subject?.id ?? null) : Promise.resolve(null),
-      dataOf(db),
+      dataOf(db, subject?.id ?? null),
       recentOf(db),
     ]);
     return c.json({ subject, tasks, data, recent });

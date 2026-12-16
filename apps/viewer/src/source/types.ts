@@ -1006,13 +1006,16 @@ export interface Dashboard {
   } | null;
   data: {
     posts: { channelId: string; name: string; kind: string; count: number }[];
-    assets: { mediaType: string; count: number }[];
+    /** stored は、原本を手元に持っている数（原本を保存する素材で、原本のファイルの記録があるもの） */
+    assets: { mediaType: string; count: number; stored: number }[];
     /** まとまり・日程を持たない出来事の種類ごとの数（日程は schedules に分ける） */
     events: { kind: string; count: number }[];
     schedules: number;
     people: number;
     songs: number;
     postsRange: { oldest: string | null; newest: string | null };
+    /** 本人が書いた文章（本文を持つ投稿）の、情報源の種類ごとの数。蓄積対象の人物がいなければ null */
+    writings: { kind: string; count: number }[] | null;
   };
   recent: {
     /** この 7 日間（JST の暦日、古い順） */
