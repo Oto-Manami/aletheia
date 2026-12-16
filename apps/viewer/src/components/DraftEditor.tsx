@@ -95,11 +95,19 @@ export interface DraftEditorProps {
   readOnly: boolean;
   /** 追加した紐付けの行き先の表示名を覚える */
   onLabel: (ref: RefLabel) => void;
+  /** 情報源の有料・無料（承認の画面で渡す。有料の情報源を無料に広げるときの確かめに使う） */
+  channelAvailability?: string | null;
 }
 
 export function DraftEditor(props: DraftEditorProps) {
-  const { draft, onChange, labels, issues, warnings, readOnly } = props;
+  const { draft, onChange, labels, issues, warnings, readOnly, channelAvailability } = props;
   const post = draft.post;
+  // 有料の情報源の投稿に、経路が「無料」を付けている。人が選ばなければ情報源に従う（決定記録 データモデル 1 章）
+  const unconfirmedFree =
+    !!channelAvailability &&
+    channelAvailability !== "free" &&
+    post.availability === "free" &&
+    !post.availability_confirmed;
   const warned = new Set(warnings.map((w) => pathKey(w.path)));
   const set = (fn: (d: Draft) => void) => onChange(edit(draft, fn));
   const fromLabel = (from: Link["from"]) => (from === "post" ? "投稿" : `素材 ${from.asset}`);
@@ -220,8 +228,13 @@ export function DraftEditor(props: DraftEditorProps) {
                 onChange={(e) =>
                   set((d) => {
                     const v = e.target.value as "free" | "paid" | "mixed" | "";
-                    if (v) d.post.availability = v;
-                    else delete d.post.availability;
+                    if (v) {
+                      d.post.availability = v;
+                      d.post.availability_confirmed = true;
+                    } else {
+                      delete d.post.availability;
+                      delete d.post.availability_confirmed;
+                    }
                   })
                 }
               >
@@ -234,6 +247,23 @@ export function DraftEditor(props: DraftEditorProps) {
               </select>
             )}
           </Field>
+          {unconfirmedFree && (
+            <p className="field-warn">
+              情報源は{AVAILABILITY_LABELS[channelAvailability] ?? channelAvailability}
+              です。このまま承認すると情報源に従います。
+              <button
+                type="button"
+                className="link-button"
+                onClick={() =>
+                  set((d) => {
+                    d.post.availability_confirmed = true;
+                  })
+                }
+              >
+                無料として残す
+              </button>
+            </p>
+          )}
           <div className="field">
             <span className="field-label" id="classification-label">
               公開区分

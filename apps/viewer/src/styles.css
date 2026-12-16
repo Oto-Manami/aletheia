@@ -1109,6 +1109,17 @@ button.back-link {
   color: var(--faint);
 }
 
+/* 有料の情報源の投稿に、経路が「無料」を付けているとき */
+.field-warn {
+  align-self: flex-end;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 12px;
+}
+
 .field-row {
   display: flex;
   flex-wrap: wrap;

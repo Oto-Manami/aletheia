@@ -119,6 +119,26 @@ describe("下書き", () => {
       expect(one.status).toBe(200);
     }));
 
+  it("経路が付けた「有料・無料を人が選んだ」印は捨てる（印は承認の画面でだけ付く）", () =>
+    withApi(async ({ c, call }) => {
+      const d = await seed(c);
+      const given = newIntake(d);
+      const body = {
+        ...given,
+        draft: {
+          ...given.draft,
+          post: { ...given.draft.post, availability: "free", availability_confirmed: true },
+        },
+      };
+      const { id } = (await (await call("POST", "/intake", body)).json()) as { id: string };
+      const { rows } = await c.query<{ post: Record<string, unknown> }>(
+        "select draft -> 'post' as post from public.intake_items where id = $1",
+        [id],
+      );
+      expect(rows[0]?.post["availability"]).toBe("free");
+      expect(rows[0]?.post).not.toHaveProperty("availability_confirmed");
+    }));
+
   it("同じ経路から同じ投稿の下書きを 2 度は作れない", () =>
     withApi(async ({ c, call }) => {
       const d = await seed(c);
