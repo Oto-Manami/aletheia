@@ -25,6 +25,17 @@ const BATCH = 50;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** 動いている裏の計算を、間隔を待たずに早めに動かす（startImageHashJob が設定する） */
+let nudge: (() => void) | undefined;
+
+/**
+ * 取り込みのときに計算しきれなかった画像を、裏の計算で早めに計算する。
+ * 裏の計算が動いていない（テスト・IMAGE_HASH_JOB=off）ときは何もしない
+ */
+export function nudgeImageHashJob(): void {
+  nudge?.();
+}
+
 /**
  * 計算していないものを、無くなるまで計算する。skip は読めなかったもの（呼び出し側で持ち越す）。
  * pauseMs は 1 件ごとの間（保存先への読み込みを詰めすぎない）
@@ -126,11 +137,18 @@ export async function hashPendingImages(
 export function startImageHashJob(
   db: Database,
   files: FileStore,
-  options: { firstDelayMs?: number; intervalMs?: number; pauseMs?: number } = {},
+  options: {
+    firstDelayMs?: number;
+    intervalMs?: number;
+    pauseMs?: number;
+    nudgeDelayMs?: number;
+  } = {},
 ): () => void {
   const skip = new Set<string>();
   let running = false;
   let stopped = false;
+  /** 動いている最中に早めに動かす頼みが来たか */
+  let again = false;
   const run = async () => {
     if (running || stopped) return;
     running = true;
@@ -145,12 +163,30 @@ export function startImageHashJob(
       console.error("見た目のハッシュを計算できませんでした:", e instanceof Error ? e.message : e);
     } finally {
       running = false;
+      if (again) {
+        again = false;
+        schedule();
+      }
     }
   };
   const first = setTimeout(() => void run(), options.firstDelayMs ?? 60_000);
   const timer = setInterval(() => void run(), options.intervalMs ?? 6 * 60 * 60 * 1000);
+  // 早めに動かす頼みは、少し待ってまとめる（続けて取り込まれても 1 回にする）。動いている最中なら、
+  // 終わったあとにもう 1 回動かす
+  let soon: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    if (stopped || soon) return;
+    soon = setTimeout(() => {
+      soon = undefined;
+      if (running) again = true;
+      else void run();
+    }, options.nudgeDelayMs ?? 5_000);
+  };
+  nudge = schedule;
   return () => {
     stopped = true;
+    nudge = undefined;
+    if (soon) clearTimeout(soon);
     clearTimeout(first);
     clearInterval(timer);
   };

@@ -151,6 +151,9 @@ export const NOT_STAGED = "仮置きの場所にありません（触らずに�
  * ファイルが仮置きの場所（_staging/<経路>/）にあるか。経路を渡さないときは _staging の中のどこか。
  * 下書きの staged_files は取り込む側が書くので、承認済みのファイルなどを指していないかを確かめる
  */
+/** 仮置きのファイルを確かめるときに、同時に問い合わせる数 */
+const STAGED_CHECKS = 8;
+
 export async function isStaged(files: FileStore, key: string, route?: string): Promise<boolean> {
   const path = await files.locate(key);
   if (!path || path[0] !== STAGING) return false;
@@ -169,6 +172,7 @@ export async function assertStagedFiles(
 ): Promise<void> {
   if (value.length === 0) return;
   if (!files) throw new HTTPException(503, { message: "ファイルの保存先が設定されていません" });
+  const keys: string[] = [];
   for (const [i, v] of value.entries()) {
     const parsed = stagedFileSchema.safeParse(v);
     if (!parsed.success) {
@@ -179,11 +183,23 @@ export async function assertStagedFiles(
         message: `staged_files[${i}] の保存先が違います: ${parsed.data.provider}`,
       });
     }
-    if (!(await isStaged(files, parsed.data.storage_key, route))) {
-      throw new HTTPException(422, {
-        message: `staged_files[${i}] は、この経路の仮置きの場所にありません（/files/staging で保存したものだけを渡せます）`,
-      });
+    keys.push(parsed.data.storage_key);
+  }
+  // 保存先への問い合わせは、いくつかずつ並べて行う（画像の多い下書きで、1 件ずつ待たない）
+  const staged = new Array<boolean>(keys.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < keys.length) {
+      const i = next++;
+      staged[i] = await isStaged(files, keys[i]!, route);
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(STAGED_CHECKS, keys.length) }, worker));
+  const missing = staged.findIndex((ok) => !ok);
+  if (missing >= 0) {
+    throw new HTTPException(422, {
+      message: `staged_files[${missing}] は、この経路の仮置きの場所にありません（/files/staging で保存したものだけを渡せます）`,
+    });
   }
 }
 
