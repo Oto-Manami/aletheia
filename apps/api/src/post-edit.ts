@@ -11,7 +11,13 @@
 
 import { createHash } from "node:crypto";
 import type { Database } from "@aletheia/db/client";
-import { type Draft, type DraftInput, draftSchema, lockApprovals } from "@aletheia/intake";
+import {
+  type Draft,
+  type DraftInput,
+  draftSchema,
+  lockApprovals,
+  postAvailability,
+} from "@aletheia/intake";
 import type { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Kysely, Transaction } from "kysely";
@@ -320,6 +326,7 @@ export async function applyPostEdit(
   }
 
   const before = current.draft;
+  const channelAvailability = current.channel.availability;
   const postFieldsOf = (p: DraftInput["post"]) => ({
     title: p.title ?? null,
     published_at: p.published_at ? new Date(p.published_at).toISOString() : null,
@@ -327,7 +334,8 @@ export async function applyPostEdit(
     published_date_precision: p.published_date_precision ?? null,
     url: p.url ?? null,
     archived_url: p.archived_url ?? null,
-    availability: p.availability ?? null,
+    // 情報源と同じなら持たない（情報源に従う）。編集は運営者が選んだ値なので、無料に広げてもよい
+    availability: postAvailability({ ...p, availability_confirmed: true }, channelAvailability),
     classification: p.classification,
   });
   const postFields = postFieldsOf(draft.post);

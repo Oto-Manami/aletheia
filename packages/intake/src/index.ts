@@ -41,7 +41,14 @@ export {
   withBroadcastDate,
   withEpisodeLink,
 } from "./episodes.ts";
-export { type Draft, type DraftInput, draftSchema } from "./draft.ts";
+export {
+  type Availability,
+  type Draft,
+  type DraftInput,
+  draftSchema,
+  postAvailability,
+  withoutReviewerMarks,
+} from "./draft.ts";
 export {
   archiveSubjectIds,
   chosenImagesOnlyConfig,

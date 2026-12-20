@@ -65,6 +65,7 @@ import {
   type Subject,
   usesChosenImagesOnly,
   withoutAliasMatches,
+  withoutReviewerMarks,
 } from "@aletheia/intake";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
@@ -865,15 +866,16 @@ export function createApp(
         .where("result", "=", "no_mention")
         .execute();
     }
-    let draft: unknown = body.draft;
+    // 有料・無料を人が選んだ印は、承認の画面でだけ付く（経路から届いた印は捨てる）
+    let draft: unknown = withoutReviewerMarks(body.draft);
     let state = body.state;
     if (body.state === "triage" || body.apply_rules) {
       const sender = senderOf(
         channel.owner_entity_id,
-        body.draft as DraftInput,
+        draft as DraftInput,
         channel.owner_entity_id ? new Map<string, string>() : await accountOwners(),
       );
-      const ruled = applyCollectionRules(body.draft as DraftInput, {
+      const ruled = applyCollectionRules(draft as DraftInput, {
         ...sender,
         subjects: await archiveSubjects(),
         ownerGroups: await groupsOf(sender.ownerId),

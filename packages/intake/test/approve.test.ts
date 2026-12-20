@@ -426,6 +426,91 @@ describe("承認", () => {
   });
 });
 
+describe("有料・無料（情報源の既定と違うときだけ投稿に持つ）", () => {
+  async function intakeOn(c: Queryable, channelId: string, draft: unknown, externalId: string) {
+    return insert(c, "public.intake_items", {
+      channel_id: channelId,
+      external_id: externalId,
+      captured_at: "2026-10-12T21:35:00+09:00",
+      draft: JSON.stringify(draft),
+      route: "discord",
+    });
+  }
+  const withAvailability = (d: Seed, post: Partial<DraftInput["post"]>): DraftInput => {
+    const draft = blogDraft(d);
+    return { ...draft, post: { ...draft.post, ...post } };
+  };
+  async function availabilityOf(c: Queryable, postId: string) {
+    const { rows } = await c.query<{ availability: string | null }>(
+      "select availability from public.posts where id = $1",
+      [postId],
+    );
+    return rows[0]?.availability;
+  }
+  const exported = async (c: Queryable, postId: string) =>
+    count(c, "select count(*) as n from public_export.posts where id = $1", [postId]);
+
+  it("情報源と同じ値は持たない。後から情報源を有料に直すと、書き出しから消える", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const id = await intakeOn(
+        c,
+        d.freeChannel,
+        withAvailability(d, { availability: "free" }),
+        "a1",
+      );
+      const { postId } = await approveIntakeIn(trx, id);
+      expect(await availabilityOf(c, postId)).toBeNull();
+      expect(await exported(c, postId)).toBe(1);
+
+      await c.query("update public.channels set availability = 'paid' where id = $1", [
+        d.freeChannel,
+      ]);
+      expect(await exported(c, postId)).toBe(0);
+    }));
+
+  it("有料・一部有料の情報源の下書きに、経路が無料を付けていても、人が選ばなければ情報源に従う", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const id = await intakeOn(
+        c,
+        d.mixedChannel,
+        withAvailability(d, { availability: "free" }),
+        "a2",
+      );
+      const { postId } = await approveIntakeIn(trx, id);
+      expect(await availabilityOf(c, postId)).toBeNull();
+      expect(await exported(c, postId)).toBe(0);
+    }));
+
+  it("承認の画面で人が無料を選んだときは、無料として持つ", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const id = await intakeOn(
+        c,
+        d.mixedChannel,
+        withAvailability(d, { availability: "free", availability_confirmed: true }),
+        "a3",
+      );
+      const { postId } = await approveIntakeIn(trx, id);
+      expect(await availabilityOf(c, postId)).toBe("free");
+    }));
+
+  it("無料の情報源の投稿を有料にする（狭める）のは、経路の値のままでよい", () =>
+    withTrx(async (trx, c) => {
+      const d = await seed(c);
+      const id = await intakeOn(
+        c,
+        d.freeChannel,
+        withAvailability(d, { availability: "paid" }),
+        "a4",
+      );
+      const { postId } = await approveIntakeIn(trx, id);
+      expect(await availabilityOf(c, postId)).toBe("paid");
+      expect(await exported(c, postId)).toBe(0);
+    }));
+});
+
 describe("別の経路からの補完", () => {
   /** 他のアーカイブから届いた、同じ投稿の下書き。写真 1 は同じもの、写真 3 は新しいもの */
   function archiveDraft(d: Seed): DraftInput {
