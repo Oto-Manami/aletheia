@@ -68,10 +68,13 @@ export async function addImageHashes(
   draft: DraftInput,
   staged: readonly StagedFile[],
   files: FileStore,
+  options: { deadline?: number } = {},
 ): Promise<number> {
   let added = 0;
   for (const asset of draft.assets ?? []) {
     if (asset.media_type !== "image" || asset.phash || !asset.sha256) continue;
+    // 時間の上限を過ぎたら、残りは裏の計算に任せる（画像の多い下書きで、取り込みの返事を待たせない）
+    if (options.deadline !== undefined && Date.now() >= options.deadline) break;
     const file = staged.find((s) => s.sha256 === asset.sha256 && s.provider === files.provider);
     if (!file) continue;
     let bytes: Uint8Array;

@@ -114,6 +114,7 @@ import {
   stageFile,
 } from "./files.ts";
 import { addImageHashes } from "./image-hash.ts";
+import { nudgeImageHashJob } from "./image-hash-job.ts";
 import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { registerFaceRoutes } from "./faces.ts";
 import { registerSimilarRoutes } from "./similar.ts";
@@ -187,6 +188,12 @@ const resolveSenderBody = z.object({
 
 /** これより大きいファイルは、受け取りながら保存先へ送る（メモリに丸ごと載せない。設計書 決定記録 0091） */
 const STREAM_STAGING_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 取り込みの返事の前に、画像の見た目のハッシュを計算してよい時間（ミリ秒）。過ぎた分は裏の計算に任せる
+ * （画像の多い Web 記事で、送る側の時間の上限を超えないように）
+ */
+const INLINE_HASH_MS = 15_000;
 
 const stagingQuery = z.object({
   route: z.string().regex(/^(fetch|discord|migration|archive:[a-z0-9_-]+)$/),
@@ -893,7 +900,10 @@ export function createApp(
       const staged = stagedFilesOf(body.staged_files, files.provider);
       if (staged.length > 0) {
         const hashed = structuredClone(draft) as DraftInput;
-        if ((await addImageHashes(hashed, staged, files)) > 0) draft = hashed;
+        const deadline = Date.now() + INLINE_HASH_MS;
+        if ((await addImageHashes(hashed, staged, files, { deadline })) > 0) draft = hashed;
+        // 時間内に計算しきれなかった画像は、裏の計算で早めに計算する
+        if (Date.now() >= deadline) nudgeImageHashJob();
       }
     }
     const created = await db
