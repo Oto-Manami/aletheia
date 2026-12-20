@@ -157,7 +157,8 @@ describe("出来事", () => {
 
     await user.selectOptions(screen.getByLabelText("種類"), "publication");
     await user.type(screen.getByRole("textbox", { name: "題名" }), "『試験の雑誌』創刊号");
-    await user.type(screen.getByLabelText("日付"), "2026-12-20");
+    // 日付が過ぎると出演の初めの値が「出た」に変わるので、先の日付にする
+    await user.type(screen.getByLabelText("日付"), "2099-12-20");
 
     await user.type(screen.getByLabelText("作品（番組・雑誌・CM など）"), "試験の雑誌");
     await user.click(await screen.findByRole("button", { name: "「試験の雑誌」を新しく作る" }));
@@ -187,7 +188,7 @@ describe("出来事", () => {
     expect(saved).toMatchObject({
       kind: "publication",
       workName: "試験の雑誌",
-      startsOn: "2026-12-20",
+      startsOn: "2099-12-20",
       datePrecision: "day",
       classification: "public",
     });
