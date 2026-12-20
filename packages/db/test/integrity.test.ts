@@ -77,6 +77,49 @@ describe("同一性", () => {
       ).toBe("23505");
     }));
 
+  it("作品以外は、細かい種類が違っても同じ名前を作れない。作品は細かい種類ごと", () =>
+    withRollback(async (c) => {
+      await insert(c, "public.entities", { type: "person", canonical_name: "試験 花子" });
+      expect(
+        await expectError(
+          c,
+          "insert into public.entities (type, subtype, canonical_name) values ('person', 'member', '試験 花子')",
+        ),
+      ).toBe("23505");
+      // 楽曲とシングルは同じ名前で持てる（決定記録 0059）。同じ細かい種類では持てない
+      await insert(c, "public.entities", {
+        type: "work",
+        subtype: "song",
+        canonical_name: "試験の歌",
+      });
+      await insert(c, "public.entities", {
+        type: "work",
+        subtype: "single",
+        canonical_name: "試験の歌",
+      });
+      expect(
+        await expectError(
+          c,
+          "insert into public.entities (type, subtype, canonical_name) values ('work', 'song', '試験の歌')",
+        ),
+      ).toBe("23505");
+    }));
+
+  it("統合済みの人物と同じ名前の人物は作れる（統合先への案内として残る名前は数えない）", () =>
+    withRollback(async (c) => {
+      const target = await insert(c, "public.entities", {
+        type: "person",
+        canonical_name: "試験 統合先",
+      });
+      const merged = await insert(c, "public.entities", {
+        type: "person",
+        subtype: "member",
+        canonical_name: "試験 次郎",
+      });
+      await c.query("update public.entities set merged_into = $1 where id = $2", [target, merged]);
+      await insert(c, "public.entities", { type: "person", canonical_name: "試験 次郎" });
+    }));
+
   it("同じファイル（SHA-256 が一致）は 1 つだけ保存する", () =>
     withRollback(async (c) => {
       const sha = "a".repeat(64);
