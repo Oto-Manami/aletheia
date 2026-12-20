@@ -10,9 +10,18 @@ updates:
       time: "06:00"
       timezone: Asia/Tokyo
     open-pull-requests-limit: 5
+    # まとめるのは小さな更新（minor・patch）だけ。大きな更新（major）は 1 つずつ確かめられるよう、別のプルリクエストにする
     groups:
       npm:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # TypeScript 7 には typescript-eslint が対応していない（対応してから外す）
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # 動かしている Node は 22。型も 22 に合わせる（Node を上げるときに外す）
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore"
   - package-ecosystem: github-actions
