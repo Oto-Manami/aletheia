@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useApp } from "../context.tsx";
-import { EVENT_KIND_SHORT, formatInstant, MEDIA_LABELS } from "../format.ts";
+import { CHANNEL_KIND_LABELS, EVENT_KIND_SHORT, formatInstant, MEDIA_LABELS } from "../format.ts";
 import type { Dashboard, DashboardEvent } from "../source/types.ts";
 import { useLoad } from "../use-load.ts";
 import { useLayout } from "./Layout.tsx";
@@ -172,6 +172,9 @@ function Tasks({ tasks }: { tasks: NonNullable<Dashboard["tasks"]> }) {
 function Data({ data }: { data: Dashboard["data"] }) {
   const posts = data.posts.reduce((n, p) => n + p.count, 0);
   const assets = data.assets.reduce((n, a) => n + a.count, 0);
+  const storedOf = (mediaType: string) =>
+    data.assets.find((a) => a.mediaType === mediaType)?.stored ?? 0;
+  const writings = data.writings?.reduce((n, w) => n + w.count, 0) ?? null;
   const events = data.events.reduce((n, e) => n + e.count, 0);
   const range =
     data.postsRange.oldest && data.postsRange.newest
@@ -189,6 +192,20 @@ function Data({ data }: { data: Dashboard["data"] }) {
           <dt>素材</dt>
           <dd>{nf.format(assets)}</dd>
         </div>
+        <div>
+          <dt>保存している画像</dt>
+          <dd>{nf.format(storedOf("image"))}</dd>
+        </div>
+        <div>
+          <dt>保存している動画</dt>
+          <dd>{nf.format(storedOf("video"))}</dd>
+        </div>
+        {writings !== null && (
+          <div>
+            <dt>本人が書いた文章</dt>
+            <dd>{nf.format(writings)}</dd>
+          </div>
+        )}
         <div>
           <dt>出来事</dt>
           <dd>
@@ -221,6 +238,16 @@ function Data({ data }: { data: Dashboard["data"] }) {
             count: a.count,
           }))}
         />
+        {data.writings && (
+          <Breakdown
+            title="本人が書いた文章（情報源の種類ごと）"
+            rows={data.writings.map((w) => ({
+              key: w.kind,
+              label: CHANNEL_KIND_LABELS[w.kind] ?? w.kind,
+              count: w.count,
+            }))}
+          />
+        )}
         <Breakdown
           title="種類ごとの出来事"
           rows={data.events.map((e) => ({

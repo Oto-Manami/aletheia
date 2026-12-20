@@ -841,12 +841,13 @@ export class LiveSource implements ArchiveSource {
       };
       data: {
         posts: { channel_id: string; name: string; kind: string; count: number }[];
-        assets: { media_type: string; count: number }[];
+        assets: { media_type: string; count: number; stored?: number }[];
         events: { kind: string; count: number }[];
         schedules: number;
         people: number;
         songs: number;
         posts_range: { oldest: string | null; newest: string | null };
+        writings?: { kind: string; count: number }[] | null;
       };
       recent: {
         days: { date: string; approved: number; rejected: number; discarded: number }[];
@@ -902,12 +903,17 @@ export class LiveSource implements ArchiveSource {
           kind: p.kind,
           count: p.count,
         })),
-        assets: r.data.assets.map((a) => ({ mediaType: a.media_type, count: a.count })),
+        assets: r.data.assets.map((a) => ({
+          mediaType: a.media_type,
+          count: a.count,
+          stored: a.stored ?? 0,
+        })),
         events: r.data.events,
         schedules: r.data.schedules,
         people: r.data.people,
         songs: r.data.songs,
         postsRange: r.data.posts_range,
+        writings: r.data.writings ?? null,
       },
       recent: {
         days: r.recent.days,
