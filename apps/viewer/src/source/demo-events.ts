@@ -9,6 +9,7 @@ import {
   type EventDetail,
   type EventInput,
   type EventSummary,
+  type LinkingEvent,
   type NewEntity,
   type ParticipantStatus,
   type ParticipationCheck,
@@ -417,6 +418,7 @@ export class DemoEvents {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       sources: input.sources,
+      aliases: input.aliases ?? current?.aliases ?? [],
       classification: input.classification,
       participants: input.participants.map((p) => ({
         ...p,
@@ -842,5 +844,48 @@ export class DemoEvents {
     return this.entities
       .filter((e) => e.archiveSubject)
       .map((e) => ({ id: e.id, type: "entity" as const, label: e.label }));
+  }
+
+  /**
+   * 紐付けの候補になる出来事（決定記録 0092）。日付が日まで分かり、日程を持つまとまりは除く。
+   * 本人の出演は、日程なら親のもの
+   */
+  linkingEvents(): (LinkingEvent & {
+    aliases: string[];
+    subjectStatus: ParticipantStatus | null;
+    statusEventId: string;
+  })[] {
+    return (
+      this.events
+        .filter((e) => e.startsOn && e.datePrecision === "day")
+        // 写真を撮る場ではないもの（公式発表・受賞）は候補にしない
+        .filter((e) => e.kind !== "announcement" && e.kind !== "recognition")
+        .filter(
+          (e) =>
+            !(
+              SCHEDULE_PARENT_KINDS.includes(e.kind) &&
+              this.events.some((c) => c.parentId === e.id && c.kind !== "episode")
+            ),
+        )
+        .map((e) => {
+          const statusOf = this.isSchedule(e)
+            ? (this.events.find((x) => x.id === e.parentId) ?? e)
+            : e;
+          return {
+            id: e.id,
+            title: e.title,
+            kind: e.kind,
+            startsOn: e.startsOn,
+            endsOn: e.endsOn,
+            datePrecision: e.datePrecision,
+            parentId: e.parentId,
+            parentTitle: e.parentTitle,
+            part: e.part,
+            aliases: e.aliases ?? [],
+            subjectStatus: this.subjectStatus(statusOf),
+            statusEventId: statusOf.id,
+          };
+        })
+    );
   }
 }

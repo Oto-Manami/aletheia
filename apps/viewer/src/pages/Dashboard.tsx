@@ -115,6 +115,15 @@ function Tasks({ tasks }: { tasks: NonNullable<Dashboard["tasks"]> }) {
             more={tasks.overdue.count - tasks.overdue.events.length}
           />
         </Task>
+        {tasks.unlinkedImages !== null && tasks.unlinkedImages !== undefined && (
+          <Task
+            title="出来事の付いていない本人の画像"
+            count={tasks.unlinkedImages}
+            unit="枚"
+            to="/linking"
+            note="紐付けの画面で、写真ごとにどの出来事のものかを選べます"
+          />
+        )}
         <Task
           title="作品にまとまっていない回・号"
           count={tasks.episodesWithoutWork.count}

@@ -430,6 +430,114 @@ export type TriageSource = "all" | "blog" | "news";
 export interface MenuCounts {
   pending: number;
   triage: { blog: number; news: number };
+  /** 出来事の付いていない本人の画像（紐付けの画面。決定記録 0092） */
+  linking?: number;
+}
+
+// ---------------------------------------------------------------------------
+// 紐付け（出来事の付いていない画像を出来事に付ける。設計書 決定記録 0092）
+// ---------------------------------------------------------------------------
+
+/** 紐付けの画面に出す出来事 */
+export interface LinkingEvent {
+  id: string;
+  title: string | null;
+  kind: string;
+  startsOn: string | null;
+  endsOn: string | null;
+  datePrecision: string | null;
+  parentId: string | null;
+  parentTitle: string | null;
+  part: string | null;
+}
+
+/** 候補の並べ方の手がかり */
+export interface LinkingReason {
+  kind: "name" | "title_part" | "same_image" | "song" | "people" | "used" | "date";
+  strength: "strong" | "medium" | "weak";
+  text: string;
+}
+
+export type LinkingTab = "todo" | "done";
+/** 対象: すべて・本人の投稿・本人が写っている／撮影した画像 */
+export type LinkingTarget = "all" | "own" | "subject";
+export type LinkingSort = "published_desc" | "published_asc" | "strength" | "remaining";
+
+export interface LinkingQuery {
+  tab: LinkingTab;
+  target: LinkingTarget;
+  kind?: string;
+  eventId?: string;
+  strong?: boolean;
+  sort: LinkingSort;
+}
+
+export interface LinkingListItem {
+  postId: string;
+  title: string | null;
+  authorName: string | null;
+  channelName: string;
+  channelKind: string;
+  publishedAt: string | null;
+  imagesTotal: number;
+  imagesRemaining: number;
+  best: { event: LinkingEvent; strong: boolean; reasons: LinkingReason[] } | null;
+}
+
+export interface LinkingList {
+  /** 絞り込んだ記事の数 */
+  total: number;
+  counts: { todo: number; done: number };
+  /** 情報源の種類ごとの記事の数 */
+  kinds: { kind: string; count: number }[];
+  /** 候補に出てくる出来事と、その出来事が候補の記事の数（「候補の出来事」の絞り込み） */
+  events: (LinkingEvent & { count: number })[];
+  items: LinkingListItem[];
+}
+
+export interface LinkingImage {
+  assetId: string;
+  /** 原本を保存している素材（記録だけの素材は、同じ画像を保存している素材） */
+  fileAssetId: string | null;
+  /** 画像の URL（デモ版のみ） */
+  previewUrl?: string;
+  /** 本人の投稿の画像か（違えば、本人が写っている・撮影した画像） */
+  own: boolean;
+  /** 付いている出来事（画像からの紐付け） */
+  events: LinkingEvent[];
+  /** out_of_scope（関係ない）・event_created（出来事を作った） */
+  decision: string | null;
+}
+
+export interface LinkingCandidate {
+  event: LinkingEvent;
+  score: number;
+  strong: boolean;
+  /** 投稿の日付から見て、出来事（の終わり）が何日前か。出来事が後なら負 */
+  daysAfter: number;
+  reasons: LinkingReason[];
+  usedInPost: boolean;
+  /** 本人の出演の状態（日程は親の出来事のもの） */
+  subjectStatus: ParticipantStatus | null;
+  /** 本人の出演を付ける先（日程なら親の出来事） */
+  statusEventId: string;
+}
+
+export interface LinkingCard {
+  post: {
+    id: string;
+    title: string | null;
+    url: string | null;
+    publishedAt: string | null;
+    channelName: string;
+    channelKind: string;
+    authorName: string | null;
+    text: string;
+  };
+  images: LinkingImage[];
+  candidates: LinkingCandidate[];
+  /** 候補を何か月さかのぼって出しているか */
+  monthsBefore: number;
 }
 /** 振り分けの並び: 記事の古い順・新しい順・言及の強い順（本人への言及の数 → 期への言及の数） */
 export type TriageSort = "oldest" | "newest" | "signal";
@@ -498,6 +606,8 @@ export interface EventDetail {
   startsAt: string | null;
   endsAt: string | null;
   sources: { url: string }[];
+  /** 題名と違う呼び方（紐付けの候補を並べる手がかり。決定記録 0092） */
+  aliases?: string[];
   classification: Classification;
   participants: EventParticipantView[];
   children: {
@@ -610,6 +720,8 @@ export interface EventInput {
   episodeNumber: number | null;
   /** 部（日程のとき） */
   part?: string | null;
+  /** 題名と違う呼び方。送らなければ変えない */
+  aliases?: string[];
   startsOn: string | null;
   endsOn: string | null;
   datePrecision: DatePrecision | null;
@@ -1001,6 +1113,8 @@ export interface Dashboard {
     participationMissing: { count: number; events: DashboardEvent[] } | null;
     /** 作品を指していない番組の回・掲載（号）（決定記録 0080） */
     episodesWithoutWork: { count: number; events: DashboardEvent[] };
+    /** 出来事の付いていない本人の画像（紐付けの画面。決定記録 0092）。蓄積対象がいなければ null */
+    unlinkedImages?: number | null;
     /** 似た画像の「重複の疑い」の組の数と、見た目のハッシュをまだ計算していない保存済みの画像の数（決定記録 0069） */
     similarImages: { count: number; unhashed: number };
   } | null;
@@ -1193,6 +1307,18 @@ export interface ArchiveSource {
   }): Promise<FaceDecidedItem[]>;
   /** 判定を取り消し、確かめていない顔に戻す */
   undoFace?(id: string): Promise<void>;
+  /** 紐付け: 出来事の付いていない画像のある記事の一覧（決定記録 0092） */
+  listLinking?(query: LinkingQuery): Promise<LinkingList>;
+  /** 紐付け: 記事の画像と、出来事の候補 */
+  getLinkingPost?(postId: string): Promise<LinkingCard>;
+  /** 紐付け: 画像を出来事に付ける。created は「新しい出来事を作る」から付けたとき */
+  linkImages?(assetIds: string[], eventId: string, created?: boolean): Promise<void>;
+  /** 紐付け: 画像から出来事への紐付けを外す */
+  unlinkImage?(assetId: string, eventId: string): Promise<void>;
+  /** 紐付け: 画像を「関係ない」にする */
+  markUnrelated?(assetIds: string[]): Promise<void>;
+  /** 紐付け: 「関係ない」を取り消す */
+  undoUnrelated?(assetId: string): Promise<void>;
   /** 曲ごとの参加を付ける・外す（null は未確認に戻す） */
   setItemParticipation?(itemId: string, entityId: string, status: ItemParticipation): Promise<void>;
   /** 楽曲リスト（設計書 決定記録 0059） */

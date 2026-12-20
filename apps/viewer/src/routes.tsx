@@ -19,6 +19,7 @@ const pages = {
   eventView: () => import("./pages/EventView.tsx"),
   intake: () => import("./pages/IntakeList.tsx"),
   intakeDetail: () => import("./pages/IntakeDetail.tsx"),
+  linking: () => import("./pages/Linking.tsx"),
   members: () => import("./pages/Members.tsx"),
   people: () => import("./pages/People.tsx"),
   participation: () => import("./pages/Participation.tsx"),
@@ -41,6 +42,8 @@ const EventEditPage = page(pages.events, "EventEditPage");
 const EventViewPage = page(pages.eventView, "EventViewPage");
 const IntakePage = page(pages.intake, "IntakePage");
 const IntakeDetailPage = page(pages.intakeDetail, "IntakeDetailPage");
+const LinkingPage = page(pages.linking, "LinkingPage");
+const LinkingCardPage = page(pages.linking, "LinkingCardPage");
 const MembersPage = page(pages.members, "MembersPage");
 const PeoplePage = page(pages.people, "PeoplePage");
 const ParticipationPage = page(pages.participation, "ParticipationPage");
@@ -121,6 +124,12 @@ export const routes: RouteObject[] = [
       { path: "dashboard", element: <DashboardPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
       { path: "faces", element: <FacesPage /> },
+      {
+        // 紐付け: 出来事の付いていない画像を出来事に付ける（設計書 決定記録 0092）
+        path: "linking",
+        element: <LinkingPage />,
+        children: [{ path: ":postId", element: <LinkingCardPage /> }],
+      },
       { path: "assets", element: <AssetsPage /> },
       { path: "songs", element: <SongsPage /> },
       { path: "songs/:id", element: <SongsPage /> },

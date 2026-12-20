@@ -242,6 +242,10 @@ export interface ContentGroups {
 }
 
 export interface CoverageCandidates {
+  /**
+   * 出来事の付いていない画像（kind = orphan_asset）の素材。素材を消すと判断も消す
+   */
+  asset_id: string | null;
   classification: Generated<Classification>;
   created_at: Generated<Timestamp>;
   decided_at: Timestamp | null;

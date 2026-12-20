@@ -74,6 +74,8 @@ export const eventInput = z
     episode_number: z.number().int().min(0).max(100000).nullish(),
     /** 部（1 部・昼公演など。日程のとき） */
     part: z.string().trim().max(40).nullish(),
+    /** 題名と違う呼び方（「ひなくり」など）。紐付けの候補を並べる手がかり（決定記録 0092）。送らなければ変えない */
+    aliases: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
     starts_on: date.nullish(),
     ends_on: date.nullish(),
     date_precision: z.enum(["year", "month", "day"]).nullish(),
@@ -278,6 +280,19 @@ async function materialsOf(db: Kysely<DB>, ids: string[]) {
           ) order by a.position nulls last, a.created_at)
           from public.assets a
           where a.post_id = p.id and a.media_type = 'image'
+            and (
+              -- 投稿ごと紐付いていれば投稿の画像をすべて、画像だけ紐付いていればその画像だけ（決定記録 0092）
+              exists (
+                select 1 from public.links pl
+                where pl.from_type = 'post' and pl.from_id = p.id and pl.to_type = 'event'
+                  and pl.to_id = l.to_id and pl.review_state = 'accepted'
+              )
+              or exists (
+                select 1 from public.links al
+                where al.from_type = 'asset' and al.from_id = a.id and al.to_type = 'event'
+                  and al.to_id = l.to_id and al.review_state = 'accepted'
+              )
+            )
         ), '[]'::json) as images,
         -- 投稿の動画・音声の素材（原本を保存しているもの。並び順）。表紙の画像（variant = preview）があれば縮めた
         -- 画像を出す
@@ -297,6 +312,19 @@ async function materialsOf(db: Kysely<DB>, ids: string[]) {
           from public.assets a
           join public.asset_files f on f.asset_id = a.id and f.variant = 'original'
           where a.post_id = p.id and a.media_type in ('video', 'audio')
+            and (
+              -- 投稿ごと紐付いていれば投稿の画像をすべて、画像だけ紐付いていればその画像だけ（決定記録 0092）
+              exists (
+                select 1 from public.links pl
+                where pl.from_type = 'post' and pl.from_id = p.id and pl.to_type = 'event'
+                  and pl.to_id = l.to_id and pl.review_state = 'accepted'
+              )
+              or exists (
+                select 1 from public.links al
+                where al.from_type = 'asset' and al.from_id = a.id and al.to_type = 'event'
+                  and al.to_id = l.to_id and al.review_state = 'accepted'
+              )
+            )
         ), '[]'::json) as media
       from public.links l
       join public.posts p
@@ -498,6 +526,11 @@ function eventColumns(input: EventInput, attributes: Record<string, unknown>) {
   else delete next["sources"];
   if (input.part) next["part"] = input.part;
   else delete next["part"];
+  if (input.aliases !== undefined) {
+    const aliases = [...new Set(input.aliases)];
+    if (aliases.length > 0) next["aliases"] = aliases;
+    else delete next["aliases"];
+  }
   return {
     kind: input.kind,
     title: input.title,

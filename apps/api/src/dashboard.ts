@@ -13,6 +13,7 @@ import type { Database } from "@aletheia/db/client";
 import type { Hono } from "hono";
 import { sql } from "kysely";
 import type { AuthEnv } from "./auth.ts";
+import { countUnlinkedImages } from "./linking.ts";
 import { archiveSubject, countedPerformance } from "./songs.ts";
 import { SOURCE_KINDS } from "./triage-list.ts";
 
@@ -208,6 +209,8 @@ async function tasksOf(db: Database, subjectId: string | null) {
       : null,
     similar_images: { count: num(similar[0]?.pending), unhashed: num(similar[0]?.unhashed) },
     episodes_without_work: { count: num(withoutWork[0]?.total), events: withoutWork.map(event) },
+    // 出来事の付いていない本人の画像（紐付けの画面。設計書 決定記録 0092）
+    unlinked_images: subjectId ? await countUnlinkedImages(db) : null,
   };
 }
 

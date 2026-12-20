@@ -490,7 +490,7 @@ export function EventLinks({
  * その場で作る（題名・種類・日付だけ。設計書 決定記録 0033）。詳細は出来事の画面で入れる。
  * 出来事は仕事と公式の発表だけなので、すべて公開（決定記録 0029）
  */
-function QuickEvent({
+export function QuickEvent({
   initialTitle,
   subject,
   dates,
