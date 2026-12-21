@@ -888,4 +888,22 @@ export class DemoEvents {
         })
     );
   }
+
+  /** 出来事の名前と日付（紐付けの絞り込みの選択肢） */
+  summaryOf(id: string): LinkingEvent | null {
+    const e = this.events.find((x) => x.id === id);
+    return e
+      ? {
+          id: e.id,
+          title: e.title,
+          kind: e.kind,
+          startsOn: e.startsOn,
+          endsOn: e.endsOn,
+          datePrecision: e.datePrecision,
+          parentId: e.parentId,
+          parentTitle: e.parentTitle,
+          part: e.part,
+        }
+      : null;
+  }
 }

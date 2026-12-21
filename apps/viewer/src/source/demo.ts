@@ -146,7 +146,12 @@ export class DemoSource implements ArchiveSource {
   private invites: (InviteView & { token: string })[] = [];
   private events = new DemoEvents();
   /** 紐付けの見本（決定記録 0092） */
-  readonly linking = new DemoLinking(this.events);
+  // 候補の代表の写真には、出来事に付いている素材の見本の画像を使う
+  readonly linking = new DemoLinking(this.events, (id) =>
+    this.materialsOf(id)
+      .flatMap((m) => m.images)
+      .flatMap((i) => (i.previewUrl ? [{ assetId: i.assetId, previewUrl: i.previewUrl }] : [])),
+  );
   private discarded: { item: DemoTriage; at: string }[] = [];
   private triage: DemoTriage[] = demoTriage().map((t) => ({
     ...t,

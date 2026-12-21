@@ -92,7 +92,26 @@ const jstDate = (iso: string) =>
 export class DemoLinking {
   private posts = demoPosts();
 
-  constructor(private events: DemoEvents) {}
+  /**
+   * @param events 出来事
+   * @param eventImages 出来事に付いている画像（デモ版の素材）。候補の代表の写真に使う
+   */
+  constructor(
+    private events: DemoEvents,
+    private eventImages: (eventId: string) => { assetId: string; previewUrl: string }[] = () => [],
+  ) {}
+
+  /** 代表の写真（ほかの記事でその出来事に付けた画像 → 出来事の素材 → 日程のまとまりの素材） */
+  private cover(eventId: string, parentId: string | null, postId: string) {
+    const linked = this.posts
+      .filter((p) => p.id !== postId)
+      .flatMap((p) => p.images)
+      .find((i) => i.events.includes(eventId));
+    if (linked) return { fileAssetId: linked.assetId, previewUrl: linked.previewUrl };
+    const material =
+      this.eventImages(eventId)[0] ?? (parentId ? this.eventImages(parentId)[0] : undefined);
+    return material ? { fileAssetId: material.assetId, previewUrl: material.previewUrl } : null;
+  }
 
   private eventRef(id: string): LinkingEvent | null {
     const e = this.events.linkingEvents().find((x) => x.id === id);
@@ -196,11 +215,18 @@ export class DemoLinking {
         events.set(c.event.id, { ...c.event, count: (events.get(c.event.id)?.count ?? 0) + 1 });
       }
     }
+    // まとまりを選んだら、その日程が候補の記事も出す
+    const hasEvent = (r: (typeof rows)[number]) =>
+      r.candidates
+        .slice(0, 5)
+        .some((c) => c.event.id === query.eventId || c.event.parentId === query.eventId);
     const filtered = byKind
-      .filter(
-        (r) => !query.eventId || r.candidates.slice(0, 5).some((c) => c.event.id === query.eventId),
-      )
+      .filter((r) => !query.eventId || hasEvent(r))
       .filter((r) => !query.strong || r.candidates[0]?.strong);
+    if (query.eventId && !events.has(query.eventId)) {
+      const e = this.events.summaryOf(query.eventId);
+      if (e) events.set(e.id, { ...e, count: byKind.filter(hasEvent).length });
+    }
     filtered.sort((a, b) => {
       switch (query.sort) {
         case "published_asc":
@@ -257,7 +283,9 @@ export class DemoLinking {
         events: i.events.map((id) => this.eventRef(id)).filter((e): e is LinkingEvent => !!e),
         decision: i.decision,
       })),
-      candidates: this.candidates(post).slice(0, 8),
+      candidates: this.candidates(post)
+        .slice(0, 8)
+        .map((c) => ({ ...c, cover: this.cover(c.event.id, c.event.parentId, post.id) })),
       monthsBefore: 3,
     };
   }

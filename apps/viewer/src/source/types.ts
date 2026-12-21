@@ -521,6 +521,8 @@ export interface LinkingCandidate {
   subjectStatus: ParticipantStatus | null;
   /** 本人の出演を付ける先（日程なら親の出来事） */
   statusEventId: string;
+  /** 代表の写真（その出来事か、日程のまとまりに付いている画像から 1 枚。衣装や会場を見比べるため） */
+  cover?: { fileAssetId: string; previewUrl?: string } | null;
 }
 
 export interface LinkingCard {

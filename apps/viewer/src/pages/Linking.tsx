@@ -4,7 +4,7 @@
 // - カードは、答えていない画像を選んだ状態で開く。候補の出来事を選ぶと選んだ画像に付く。混ざった記事は、
 //   画像を選び直して続けて付ける。押すたびに保存し、全部答えたら次の記事へ進む
 // - キー: 1〜8 で候補、0 で「関係ない」、A で答えていない画像を全部選ぶ
-// - 候補は規則で並べる（AI は使わない）。手がかりを候補の横に出す
+// - 候補は規則で並べる（AI は使わない）。手がかりと代表の写真を候補の横に出す
 
 import { Check, Maximize2, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -418,6 +418,35 @@ function ImageTile({
   );
 }
 
+/** 候補の出来事の代表の写真（押すと大きく見る） */
+function CandidateCover({
+  cover,
+  label,
+  onOpen,
+}: {
+  cover: NonNullable<LinkingCandidate["cover"]>;
+  label: string;
+  onOpen: (image: GalleryImage) => void;
+}) {
+  const image: GalleryImage = {
+    assetId: cover.fileAssetId,
+    fileAssetId: cover.fileAssetId,
+    postTitle: label,
+    ...(cover.previewUrl ? { previewUrl: cover.previewUrl } : {}),
+  };
+  const url = useImage(image, "thumbnail");
+  return (
+    <button
+      type="button"
+      className="linking-cover"
+      aria-label={`「${label}」の写真を大きく見る`}
+      onClick={() => onOpen(image)}
+    >
+      {url ? <img src={url} alt="" loading="lazy" /> : null}
+    </button>
+  );
+}
+
 /** 出来事を名前で探して選ぶ（候補に無いとき） */
 function EventSearch({ onPick, busy }: { onPick: (e: EventSummary) => void; busy: boolean }) {
   const { source } = useApp();
@@ -481,6 +510,7 @@ export function LinkingCardPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<number | null>(null);
+  const [cover, setCover] = useState<GalleryImage | null>(null);
   const [creating, setCreating] = useState(false);
   const [subjects] = useLoad(() => source.listArchiveSubjects(), [source]);
   const data: LinkingCard | null = card.status === "ready" ? card.data : null;
@@ -657,6 +687,15 @@ export function LinkingCardPage() {
         <ol>
           {data.candidates.map((c, i) => (
             <li key={c.event.id} className={`linking-candidate ${c.strong ? "is-strong" : ""}`}>
+              {c.cover ? (
+                <CandidateCover
+                  cover={c.cover}
+                  label={linkingEventLabel(c.event)}
+                  onOpen={setCover}
+                />
+              ) : (
+                <span className="linking-cover is-empty" aria-hidden="true" />
+              )}
               <button
                 type="button"
                 className="linking-candidate-pick"
@@ -744,6 +783,9 @@ export function LinkingCardPage() {
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {cover && (
+        <ImageViewer images={[cover]} index={0} onMove={() => {}} onClose={() => setCover(null)} />
       )}
       {opened !== null && (
         <ImageViewer

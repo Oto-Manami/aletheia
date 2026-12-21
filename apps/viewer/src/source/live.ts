@@ -599,6 +599,7 @@ export class LiveSource implements ArchiveSource {
         used_in_post: boolean;
         subject_status: ParticipantStatus | null;
         status_event_id: string;
+        cover_file_asset_id: string | null;
       }[];
       months_before: number;
     }>("GET", `/linking/posts/${encodeURIComponent(postId)}`);
@@ -629,6 +630,7 @@ export class LiveSource implements ArchiveSource {
         usedInPost: c.used_in_post,
         subjectStatus: c.subject_status,
         statusEventId: c.status_event_id,
+        cover: c.cover_file_asset_id ? { fileAssetId: c.cover_file_asset_id } : null,
       })),
       monthsBefore: r.months_before,
     };

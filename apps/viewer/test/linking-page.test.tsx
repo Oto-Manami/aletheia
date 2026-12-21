@@ -49,7 +49,10 @@ describe("紐付けの画面", () => {
     const { source, router } = open(`/linking/${POST}`);
     const candidates = await screen.findByRole("region", { name: "出来事の候補" });
     // 本文の題名の一部（「冬の試験公演」）から、公演の日程が候補に出る
-    const winter = await within(candidates).findByRole("button", { name: /冬の試験公演 1 日目/ });
+    const winter = await within(candidates).findByRole("button", {
+      // 代表の写真のボタン（「…」の写真を大きく見る）ではなく、出来事を選ぶボタン
+      name: /^(?!「).*冬の試験公演 1 日目/,
+    });
     expect(within(candidates).getAllByText("本文に「冬の試験公演」").length).toBeGreaterThan(0);
 
     // 4 枚とも選ばれている。後ろの 2 枚を外して、前の 2 枚を公演に付ける
@@ -69,7 +72,7 @@ describe("紐付けの画面", () => {
     // 残りの 2 枚が選ばれ直している。キーの 2 で 2 番目の候補（月刊ミホン）に付ける
     await waitFor(() => expect(images().getAllByRole("button", { pressed: true })).toHaveLength(2));
     const second = within(candidates).getAllByRole("listitem")[1]!;
-    expect(within(second).getByRole("button", { name: /月刊ミホン/ })).toBeTruthy();
+    expect(within(second).getByRole("button", { name: /^(?!「).*月刊ミホン/ })).toBeTruthy();
     await user.keyboard("2");
     await waitFor(() => expect(router.state.location.pathname).not.toBe(`/linking/${POST}`));
     expect(source.linking.count()).toBe(3);
@@ -120,6 +123,33 @@ describe("紐付けの画面", () => {
       await screen.findByRole("button", { name: "画像 1 の「関係ない」を取り消す" }),
     );
     expect(await within(list).findByRole("tab", { name: "済み 0" })).toBeTruthy();
+  });
+
+  it("候補の出来事に代表の写真を添え、押すと大きく見られる", async () => {
+    const user = userEvent.setup();
+    open(`/linking/${POST}`);
+    const candidates = await screen.findByRole("region", { name: "出来事の候補" });
+    // 日程に写真が無いので、まとまり（冬の試験公演）に付いている写真を出す
+    const cover = await within(candidates).findByRole("button", {
+      name: "「冬の試験公演 1 日目（2026年12月1日）」の写真を大きく見る",
+    });
+    await user.click(cover);
+    expect(await screen.findByRole("dialog", { name: "元の画像" })).toBeTruthy();
+  });
+
+  it("出来事の画面の「写真の候補」から、その出来事の候補で絞り込んだ紐付けの画面を開く", async () => {
+    const user = userEvent.setup();
+    const { router } = open("/events/e1000000-0000-4000-8000-000000000003");
+    await user.click(await screen.findByRole("link", { name: "写真の候補" }));
+    await waitFor(() =>
+      expect(router.state.location.search).toBe("?event=e1000000-0000-4000-8000-000000000003"),
+    );
+    const list = await screen.findByRole("region", { name: "記事の一覧" });
+    // まとまり（冬の試験公演）を選ぶと、日程が候補の記事が出る
+    expect(await within(list).findByText("冬の公演、ありがとうございました")).toBeTruthy();
+    expect(within(list).queryByText("今日のごはん")).toBeNull();
+    const select = within(list).getByRole("combobox", { name: "候補の出来事" });
+    expect((select as HTMLSelectElement).value).toBe("e1000000-0000-4000-8000-000000000003");
   });
 
   it("閲覧者には使えない", async () => {

@@ -3,7 +3,7 @@
 // | メソッド | パス               | 内容                                                                              |
 // |----------|--------------------|-----------------------------------------------------------------------------------|
 // | GET      | /linking           | 記事の一覧（?tab=todo|done・target=all|own|subject・kind=・event_id=・strong=1・sort=） |
-// | GET      | /linking/posts/:id | 記事の画像と、出来事の候補（並べ方の手がかりつき）                                |
+// | GET      | /linking/posts/:id | 記事の画像と、出来事の候補（並べ方の手がかりと、代表の写真つき）                  |
 // | POST     | /linking/link      | 画像を出来事に付ける（about。同じ中身の画像にも付ける）。created で「出来事を作った」も残す |
 // | POST     | /linking/unlink    | 画像から出来事への紐付けを外す                                                    |
 // | POST     | /linking/unrelated | 画像を「関係ない」にする                                                          |
@@ -502,6 +502,71 @@ export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCa
   );
 }
 
+/** 出来事の名前と日付（絞り込みの選択肢に出す） */
+async function eventsById(db: Database, ids: string[]): Promise<LinkingEvent[]> {
+  const { rows } = await sql<LinkingEvent>`
+    select e.id, e.title, e.kind, e.starts_on::text, e.ends_on::text, e.date_precision::text,
+      e.parent_id, pe.title as parent_title, e.attributes ->> 'part' as part
+    from public.events e left join public.events pe on pe.id = e.parent_id
+    where e.id = any(${ids}::uuid[])
+  `.execute(db);
+  return rows;
+}
+
+/**
+ * 候補の出来事の代表の写真（衣装や会場を見比べるため）。その出来事に付いている画像（画像からでも、記事からでも）
+ * から 1 枚。無ければ、日程のまとまりに付いている画像。本人が写っているもの、新しい投稿のものを先にする。
+ * いま開いている記事の画像は使わない
+ */
+async function coverImages(
+  db: Database,
+  events: { id: string; parent_id: string | null }[],
+  subjectId: string,
+  postId: string,
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (events.length === 0) return map;
+  const { rows } = await sql<{ event_id: string; file_asset_id: string }>`
+    with cand as (
+      select * from unnest(${events.map((e) => e.id)}::uuid[], ${events.map((e) => e.parent_id ?? e.id)}::uuid[])
+        as c(event_id, parent_id)
+    )
+    select distinct on (cand.event_id) cand.event_id, img.file_asset_id
+    from cand
+    join lateral (
+      select l.to_id, p.published_at,
+        case
+          when exists (
+            select 1 from public.asset_files f where f.asset_id = a.id and f.variant = 'original'
+          ) then a.id
+          else (
+            select b.id from public.assets b
+            join public.asset_files bf on bf.asset_id = b.id and bf.variant = 'original'
+            where a.sha256 is not null and b.sha256 = a.sha256 and b.media_type = 'image'
+            limit 1
+          )
+        end as file_asset_id,
+        exists (
+          select 1 from public.links s
+          where s.from_type = 'asset' and s.from_id = a.id and s.to_type = 'entity'
+            and s.to_id = ${subjectId} and s.role = 'appears' and s.review_state = 'accepted'
+        ) as with_subject
+      from public.links l
+      join public.assets a
+        on a.media_type = 'image'
+        and ((l.from_type = 'asset' and a.id = l.from_id) or (l.from_type = 'post' and a.post_id = l.from_id))
+      join public.posts p on p.id = a.post_id
+      where l.to_type = 'event' and l.review_state = 'accepted'
+        and l.to_id in (cand.event_id, cand.parent_id)
+        and a.post_id <> ${postId}
+    ) img on img.file_asset_id is not null
+    order by cand.event_id, (img.to_id = cand.event_id) desc, img.with_subject desc,
+      img.published_at desc nulls last, img.file_asset_id
+  `.execute(db);
+  for (const r of rows) map.set(r.event_id, r.file_asset_id);
+  return map;
+}
+
 /** 画像ごとの、付いている出来事（画像からの紐付け） */
 async function imageEvents(db: Database, assetIds: string[]): Promise<Map<string, LinkingEvent[]>> {
   const map = new Map<string, LinkingEvent[]>();
@@ -670,9 +735,18 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
         eventCounts.set(e.id, { event: e, count: (cur?.count ?? 0) + 1 });
       }
     }
+    // 出来事の画面から開いたときも同じ条件で絞る（まとまりを選んだら、その日程が候補の記事も出す）
+    const hasEvent = (r: (typeof rows)[number]) =>
+      r.top.some((e) => e.id === event_id || e.parent_id === event_id);
     const filtered = byKind
-      .filter((r) => !event_id || r.top.some((e) => e.id === event_id))
+      .filter((r) => !event_id || hasEvent(r))
       .filter((r) => !strong || r.best?.strong);
+    if (event_id && !eventCounts.has(event_id)) {
+      const [requested] = await eventsById(db, [event_id]);
+      if (requested) {
+        eventCounts.set(event_id, { event: requested, count: byKind.filter(hasEvent).length });
+      }
+    }
     const published = (r: (typeof rows)[number]) => r.post.published_at ?? "";
     filtered.sort((a, b) => {
       if (tab === "done") return (b.answered_at ?? "").localeCompare(a.answered_at ?? "");
@@ -762,6 +836,12 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
     // 付いている出来事は、候補の上限を超えても出す（外せるように）
     const shown = candidates.slice(0, CANDIDATE_LIMIT);
     for (const c2 of candidates.slice(CANDIDATE_LIMIT)) if (c2.used_in_post) shown.push(c2);
+    const covers = await coverImages(
+      db,
+      shown.map((c2) => ({ id: c2.event.id, parent_id: c2.event.parent_id })),
+      subject.id,
+      post.id,
+    );
     const text = post.text ?? "";
     return c.json({
       post: {
@@ -781,7 +861,10 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
         events: used.get(i.asset_id) ?? [],
         decision: i.decision,
       })),
-      candidates: shown,
+      candidates: shown.map((c2) => ({
+        ...c2,
+        cover_file_asset_id: covers.get(c2.event.id) ?? null,
+      })),
       months_before: LINKING_MONTHS_BEFORE,
     });
   });

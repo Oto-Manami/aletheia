@@ -303,6 +303,69 @@ describe("紐付けの一覧と候補", () => {
       expect(Number(copied.n)).toBe(1);
     }));
 
+  it("候補の出来事に代表の写真を添える。出来事の画面から開くと、その出来事（まとまりなら日程）の候補で絞れる", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const token = await worker(ctx);
+      /** 別の記事の画像（原本あり）を、出来事に付ける */
+      const photo = async (n: string, eventId: string, from: "post" | "asset") => {
+        const post = await one<{ id: string }>(
+          ctx,
+          `insert into public.posts (channel_id, external_id, published_at, classification)
+           values ($1, $2, '2026-12-10T12:00:00+09:00', 'public') returning id`,
+          [s.d.freeChannel, `cover-${n}`],
+        );
+        const a = await one<{ id: string }>(
+          ctx,
+          `insert into public.assets (post_id, position, media_type, sha256, classification)
+           values ($1, 1, 'image', $2, 'public') returning id`,
+          [post.id, n.repeat(64)],
+        );
+        await ctx.c.query(
+          `insert into public.asset_files (asset_id, variant, provider, storage_key, sha256, byte_size)
+           values ($1, 'original', 'local', $2, $3, 10)`,
+          [a.id, `cover-${n}`, n.repeat(64)],
+        );
+        await ctx.c.query(
+          `insert into public.links (from_type, from_id, to_type, to_id, role, classification)
+           values ($1, $2, 'event', $3, 'about', 'public')`,
+          [from, from === "post" ? post.id : a.id, eventId],
+        );
+        return a.id;
+      };
+      const coverOf = async (eventId: string) => {
+        const c = (await (
+          await ctx.call("GET", `/linking/posts/${s.post}`, undefined, token)
+        ).json()) as {
+          candidates: { event: { id: string }; cover_file_asset_id: string | null }[];
+        };
+        return c.candidates.find((x) => x.event.id === eventId)?.cover_file_asset_id;
+      };
+
+      expect(await coverOf(s.day1)).toBeNull();
+      // 日程に写真が無ければ、まとまりに付いている写真
+      const tourPhoto = await photo("a", s.tour, "post");
+      expect(await coverOf(s.day1)).toBe(tourPhoto);
+      // 日程そのものに付いている写真を先にする。開いている記事の画像は使わない
+      const dayPhoto = await photo("b", s.day1, "asset");
+      await ctx.call(
+        "POST",
+        "/linking/link",
+        { asset_ids: [s.images[0]], event_id: s.day1 },
+        token,
+      );
+      expect(await coverOf(s.day1)).toBe(dayPhoto);
+
+      // 出来事の画面から開く: まとまりを選ぶと、日程が候補の記事が出る。選択肢にまとまりも出る
+      const byTour = await list(ctx, token, `?event_id=${s.tour}`);
+      expect(byTour.items.map((i) => i.post_id)).toEqual([s.post]);
+      expect(byTour.events.find((e) => e.id === s.tour)?.count).toBe(1);
+      // 候補に出ない出来事でも、選択肢には出す（記事は 0 件）
+      const byOld = await list(ctx, token, `?event_id=${s.old}`);
+      expect(byOld.total).toBe(0);
+      expect(byOld.events.find((e) => e.id === s.old)?.count).toBe(0);
+    }));
+
   it("閲覧者は使えない", () =>
     withApi(async (ctx) => {
       await setup(ctx);

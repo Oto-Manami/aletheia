@@ -6682,6 +6682,28 @@ button.participation {
 .linking-candidate.is-strong {
   border-color: var(--success-ink);
 }
+/* 候補の出来事の代表の写真（衣装や会場を見比べる） */
+.linking-cover {
+  flex: none;
+  width: 42px;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--subtle);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.linking-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.linking-cover.is-empty {
+  border-style: dashed;
+  cursor: default;
+}
 .linking-candidate-pick {
   display: flex;
   align-items: center;

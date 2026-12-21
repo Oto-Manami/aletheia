@@ -3,7 +3,7 @@
 // 並び: 題名と日付 → 記事（まとまりだけ。決定記録 0058） → 紐付いた画像（アセットの画面と同じ形のタイル。
 // 押すと原本を開く） → 出典の記事 → 日程とセットリスト（日程はこの画面の中で開く。決定記録 0060）
 
-import { ExternalLink, Pencil } from "lucide-react";
+import { ExternalLink, Link2, Pencil } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { BackLink } from "../components/BackLink.tsx";
@@ -80,6 +80,11 @@ export function EventViewPage() {
       <EventView key={id} detail={loaded.data} />
     </>
   );
+}
+
+/** 写真を撮る場になる出来事か（公式発表・受賞は、紐付けの候補にならない） */
+function isOccasion(detail: EventDetail): boolean {
+  return detail.kind !== "announcement" && detail.kind !== "recognition";
 }
 
 /** 出来事の画面に出す素材（日程に紐付いたものは、その日程の名前を添える） */
@@ -161,6 +166,13 @@ function EventView({ detail }: { detail: EventDetail }) {
             <Link className="button" to={{ pathname: `/events/${detail.id}/edit`, search }}>
               <Pencil size={14} aria-hidden="true" />
               編集
+            </Link>
+          )}
+          {viewer.canWork && isOccasion(detail) && (
+            // 出来事の付いていない画像のうち、この出来事が候補に出るもの（決定記録 0092）
+            <Link className="button" to={{ pathname: "/linking", search: `?event=${detail.id}` }}>
+              <Link2 size={14} aria-hidden="true" />
+              写真の候補
             </Link>
           )}
         </div>
