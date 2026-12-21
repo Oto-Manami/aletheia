@@ -93,7 +93,12 @@ describe("顔認識の候補", () => {
           ],
         }),
       );
-      expect(written).toEqual({ ok: true, faces: 1, unknown_labels: ["卒業 架空"] });
+      expect(written).toEqual({
+        ok: true,
+        faces: 1,
+        already_decided: 0,
+        unknown_labels: ["卒業 架空"],
+      });
 
       const after = await json<{ items: unknown[] }>(
         await ctx.call("GET", `/faces/queue?model=${MODEL}`),
@@ -426,6 +431,157 @@ describe("顔認識の候補", () => {
     });
   });
 
+  it("参照の版が変わって調べ直すと、確かめていない顔は置き換わり、確かめた顔は残って二度出ない", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [
+              face([["試験 花子", 0.6]], [10, 20, 110, 140]),
+              face([["試験 花子", 0.4]], [300, 20, 400, 140]),
+            ],
+          },
+        ],
+      });
+      const first = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const decidedFace = first.items.find((i) => i.candidates[0]!.score === 0.6)!;
+      await json(
+        await ctx.call("POST", "/faces/decide", {
+          items: [{ id: decidedFace.id, decision: "accept" }],
+        }),
+      );
+
+      // 新しい版では、まだ調べていない画像として返る
+      const V2 = `${MODEL}@v2`;
+      const queue = await json<{ items: { sha256: string }[] }>(
+        await ctx.call("GET", `/faces/queue?model=${V2}`),
+      );
+      expect(queue.items.map((i) => i.sha256)).toEqual([SHA_A]);
+      const written = await json<{ faces: number; already_decided: number }>(
+        await ctx.call("POST", "/faces/detections", {
+          model: V2,
+          images: [
+            {
+              sha256: SHA_A,
+              faces: [
+                // 確かめた顔と同じ所（少しずれていても同じ顔）
+                face([["試験 花子", 0.7]], [12, 22, 112, 142]),
+                // 確かめていない顔は、新しい候補に置き換わる
+                face([["試験 花子", 0.55]], [302, 20, 402, 140]),
+              ],
+            },
+          ],
+        }),
+      );
+      expect(written).toMatchObject({ faces: 1, already_decided: 1 });
+      const review = await json<{ total_pending: number; items: ReviewItem[] }>(
+        await ctx.call("GET", "/faces/review"),
+      );
+      expect(review.total_pending).toBe(1);
+      expect(review.items[0]!.candidates[0]!.score).toBe(0.55);
+      const { rows } = await ctx.c.query<{ model: string; state: string }>(
+        "select model, state from public.face_detections order by model, state",
+      );
+      expect(rows).toEqual([
+        { model: MODEL, state: "accepted" },
+        { model: V2, state: "pending" },
+      ]);
+
+      // 確かめた顔しか無ければ、調べた印だけを残す（また調べない）
+      await ctx.call("POST", "/faces/detections", {
+        model: `${MODEL}@v3`,
+        images: [{ sha256: SHA_A, faces: [face([["試験 花子", 0.7]], [10, 20, 110, 140])] }],
+      });
+      const states = await ctx.c.query<{ model: string; state: string }>(
+        "select model, state from public.face_detections order by model, state",
+      );
+      expect(states.rows).toEqual([
+        { model: MODEL, state: "accepted" },
+        { model: `${MODEL}@v3`, state: "none" },
+      ]);
+      const v3 = await json<{ items: unknown[] }>(
+        await ctx.call("GET", `/faces/queue?model=${MODEL}@v3`),
+      );
+      expect(v3.items).toEqual([]);
+    });
+  });
+
+  it("確かめた顔の枠と決めた人を、頁に分けて返す", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [
+              face([["試験 花子", 0.6]], [10, 20, 110, 140]),
+              face([["試験 花子", 0.4]], [300, 20, 400, 140]),
+              face([["試験 花子", 0.35]], [500, 20, 600, 140]),
+            ],
+          },
+        ],
+      });
+      const review = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      const byScore = (s: number) => review.items.find((i) => i.candidates[0]!.score === s)!.id;
+      await json(
+        await ctx.call("POST", "/faces/decide", {
+          items: [
+            { id: byScore(0.6), decision: "accept" },
+            { id: byScore(0.4), decision: "reject" },
+          ],
+        }),
+      );
+      type Labels = {
+        items: {
+          id: string;
+          sha256: string;
+          bbox: number[];
+          state: string;
+          chosen: string | null;
+          top_label: string;
+        }[];
+        next: string | null;
+      };
+      const page1 = await json<Labels>(await ctx.call("GET", "/faces/labels?limit=1"));
+      expect(page1.items).toHaveLength(1);
+      expect(page1.next).toBe(page1.items[0]!.id);
+      const page2 = await json<Labels>(
+        await ctx.call("GET", `/faces/labels?limit=1&after=${page1.next}`),
+      );
+      const page3 = await json<Labels>(
+        await ctx.call("GET", `/faces/labels?limit=1&after=${page2.next}`),
+      );
+      expect(page3).toEqual({ items: [], next: null });
+      const all = [...page1.items, ...page2.items].sort((a, b) => a.state.localeCompare(b.state));
+      expect(all).toEqual([
+        {
+          id: byScore(0.6),
+          sha256: SHA_A,
+          model: MODEL,
+          bbox: [10, 20, 110, 140],
+          state: "accepted",
+          chosen: "試験 花子",
+          top_label: "試験 花子",
+        },
+        {
+          id: byScore(0.4),
+          sha256: SHA_A,
+          model: MODEL,
+          bbox: [300, 20, 400, 140],
+          state: "rejected",
+          chosen: null,
+          top_label: "試験 花子",
+        },
+      ]);
+    });
+  });
+
   it("閲覧者は見られず、作業者はワーカーの書き込みができない", async () => {
     await withApi(async (ctx) => {
       await seed(ctx.c);
@@ -438,6 +594,7 @@ describe("顔認識の候補", () => {
       expect((await ctx.call("GET", "/faces/review", undefined, viewer)).status).toBe(403);
       expect((await ctx.call("GET", "/faces/stats", undefined, viewer)).status).toBe(403);
       expect((await ctx.call("GET", "/faces/decided", undefined, viewer)).status).toBe(403);
+      expect((await ctx.call("GET", "/faces/labels", undefined, worker)).status).toBe(403);
       expect(
         (
           await ctx.call(
@@ -467,6 +624,7 @@ describe("顔認識の候補", () => {
         ).status,
       ).toBe(400);
       expect((await ctx.call("GET", "/faces/queue")).status).toBe(400);
+      expect((await ctx.call("GET", "/faces/labels?after=xyz")).status).toBe(400);
     });
   });
 });

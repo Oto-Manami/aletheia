@@ -9,11 +9,14 @@
 // | GET      | /faces/stats        | 人ごとの確かめた結果と、取り違えた組（作業者・運営者）                   |
 // | GET      | /faces/decided      | 判定済みの顔（確かめた新しい順。誰が・いつ。作業者・運営者）             |
 // | POST     | /faces/:id/undo     | 判定を取り消し、確かめていない顔に戻す（作業者・運営者）                 |
+// | GET      | /faces/labels       | 確かめた顔の枠と、決めた人（ワーカーが参照を育てる・答え合わせに使う）   |
 //
 // - 画像はファイルの中身（SHA-256）で指す。ワーカーはサーバーのファイルの控えから同じ中身の画像を読む
 // - 顔の特徴量は受け取らない・持たない。候補の人は名前（label）で受け取り、人物に引き当てる
 // - 採用すると、その中身の素材すべてから人物へ appears の紐付けを作る（出どころ ai。候補の 1 位で
 //   ない人を選んだときは、人が選んだので human）。却下は「却下した提案」として紐付けに残す
+// - 参照を育てて版が変わったら（モデルの名前が変わる）、ワーカーが画像を調べ直す。書き込むと、その画像の
+//   確かめていない顔は新しい結果に置き換わる。人が確かめた顔は残し、同じ所の顔は二度出さない（決定記録 0093）
 
 import type { Database } from "@aletheia/db/client";
 import type { Hono } from "hono";
@@ -112,6 +115,21 @@ function parseCandidates(value: unknown): Candidate[] {
     ];
   });
 }
+
+type Box = [number, number, number, number];
+
+/** 2 つの枠の重なり（共通部分 ÷ 合わせた面積） */
+export function overlap(a: Box, b: Box): number {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+  const h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  if (w <= 0 || h <= 0) return 0;
+  const inter = w * h;
+  const area = (r: Box) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+  return inter / (area(a) + area(b) - inter);
+}
+
+/** これ以上重なる顔は、同じ顔とみなす */
+const SAME_FACE = 0.5;
 
 function badRequest(message: string): never {
   throw new HTTPException(400, { message });
@@ -235,7 +253,10 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     return c.json({ items: rows });
   });
 
-  /** 画像ごとの顔と候補を書き込む。人が確かめた顔は書き換えない */
+  /**
+   * 画像ごとの顔と候補を書き込む。その画像の確かめていない顔（前の版の結果を含む）は、この結果に置き換える。
+   * 人が確かめた顔は残し、それと重なる顔は書かない
+   */
   app.post("/faces/detections", async (c) => {
     const actor = c.get("actor");
     assertAdmin(actor);
@@ -244,23 +265,58 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     const persons = await personsByName(db);
     const unknown = new Set<string>();
     let faces = 0;
+    let alreadyDecided = 0;
     await inTransaction(db, userIdOf(actor), async (trx) => {
       for (const image of body.data.images) {
+        await trx
+          .deleteFrom("face_detections")
+          .where("image_sha256", "=", image.sha256)
+          .where("state", "in", ["pending", "none"])
+          .execute();
+        const decided = await trx
+          .selectFrom("face_detections")
+          .select(["model", "face_index", "bbox_left", "bbox_top", "bbox_right", "bbox_bottom"])
+          .where("image_sha256", "=", image.sha256)
+          .execute();
+        const decidedBoxes = decided.flatMap((d) =>
+          d.bbox_left === null ||
+          d.bbox_top === null ||
+          d.bbox_right === null ||
+          d.bbox_bottom === null
+            ? []
+            : [[d.bbox_left, d.bbox_top, d.bbox_right, d.bbox_bottom] as Box],
+        );
+        // 同じモデルの、確かめた顔の番号は空ける
+        const used = new Set(
+          decided.filter((d) => d.model === body.data.model).map((d) => d.face_index),
+        );
+        let next = 0;
+        const freeIndex = () => {
+          while (used.has(next)) next++;
+          used.add(next);
+          return next;
+        };
+        const fresh = image.faces
+          .map((f) => ({ ...f, bbox: f.bbox.map((v) => Math.round(v)) as Box }))
+          .filter((f) => {
+            const known = decidedBoxes.some((b) => overlap(b, f.bbox) >= SAME_FACE);
+            if (known) alreadyDecided++;
+            return !known;
+          });
         const rows =
-          image.faces.length === 0
-            ? [
+          fresh.length === 0
+            ? // 調べた印（候補にする顔が無い・あっても確かめた顔だけ）
+              [
                 {
-                  face_index: 0,
                   state: "none",
                   bbox: null,
                   det_score: null,
                   candidates: [] as Candidate[],
                 },
               ]
-            : image.faces.map((f, i) => ({
-                face_index: i,
+            : fresh.map((f) => ({
                 state: "pending",
-                bbox: f.bbox.map((v) => Math.round(v)),
+                bbox: f.bbox,
                 det_score: f.det_score ?? null,
                 candidates: [...f.candidates]
                   .sort((a, b) => b.score - a.score)
@@ -276,7 +332,7 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
             .values({
               image_sha256: image.sha256,
               model: body.data.model,
-              face_index: r.face_index,
+              face_index: freeIndex(),
               bbox_left: r.bbox?.[0] ?? null,
               bbox_top: r.bbox?.[1] ?? null,
               bbox_right: r.bbox?.[2] ?? null,
@@ -287,29 +343,59 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
               candidates: JSON.stringify(r.candidates),
               state: r.state,
             })
-            .onConflict((oc) =>
-              oc
-                .columns(["image_sha256", "model", "face_index"])
-                .doUpdateSet((eb) => ({
-                  bbox_left: eb.ref("excluded.bbox_left"),
-                  bbox_top: eb.ref("excluded.bbox_top"),
-                  bbox_right: eb.ref("excluded.bbox_right"),
-                  bbox_bottom: eb.ref("excluded.bbox_bottom"),
-                  image_width: eb.ref("excluded.image_width"),
-                  image_height: eb.ref("excluded.image_height"),
-                  det_score: eb.ref("excluded.det_score"),
-                  candidates: eb.ref("excluded.candidates"),
-                  state: eb.ref("excluded.state"),
-                }))
-                // 人が確かめたものは残す
-                .where("face_detections.state", "in", ["pending", "none"]),
-            )
             .execute();
           if (r.state === "pending") faces++;
         }
       }
     });
-    return c.json({ ok: true, faces, unknown_labels: [...unknown].sort() });
+    return c.json({
+      ok: true,
+      faces,
+      already_decided: alreadyDecided,
+      unknown_labels: [...unknown].sort(),
+    });
+  });
+
+  /**
+   * 確かめた顔（採用・却下）の枠と、決めた人。ワーカーが参照を育て、答え合わせに使う（決定記録 0093）。
+   * ID の順。?after= に前の頁の next を渡すと続き
+   */
+  app.get("/faces/labels", async (c) => {
+    assertAdmin(c.get("actor"));
+    const after = c.req.query("after");
+    const afterId = after ? z.uuid().safeParse(after) : null;
+    if (afterId && !afterId.success) badRequest("after が正しくありません");
+    const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 500) || 500, 1), 1000);
+    let q = db
+      .selectFrom("face_detections as f")
+      .leftJoin("entities as e", "e.id", "f.chosen_entity_id")
+      .select([
+        "f.id",
+        "f.image_sha256",
+        "f.model",
+        "f.bbox_left",
+        "f.bbox_top",
+        "f.bbox_right",
+        "f.bbox_bottom",
+        "f.state",
+        "e.canonical_name as chosen_name",
+        sql<string | null>`f.candidates -> 0 ->> 'label'`.as("top_label"),
+      ])
+      .where("f.state", "in", ["accepted", "rejected"]);
+    if (afterId?.success) q = q.where("f.id", ">", afterId.data);
+    const rows = await q.orderBy("f.id").limit(limit).execute();
+    return c.json({
+      items: rows.map((r) => ({
+        id: r.id,
+        sha256: r.image_sha256,
+        model: r.model,
+        bbox: [r.bbox_left, r.bbox_top, r.bbox_right, r.bbox_bottom],
+        state: r.state,
+        chosen: r.chosen_name,
+        top_label: r.top_label,
+      })),
+      next: rows.length === limit ? (rows.at(-1)?.id ?? null) : null,
+    });
   });
 
   /** 確かめていない顔（新しい順）。?entity_id= でその人が 1 位の候補の顔だけ */
