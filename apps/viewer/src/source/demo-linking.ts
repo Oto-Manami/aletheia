@@ -1,7 +1,7 @@
 // デモ版の紐付け（出来事の付いていない画像を出来事に付ける。設計書 決定記録 0092）。データはすべて架空
 //
 // 候補の並べ方は本番（API）を簡単にしたもの: 本文の名前（題名・別名）・題名の一部・この記事でもう付けた出来事・
-// 日付の近さ
+// 日付の近さ。日程を持つまとまりは 1 行にまとめる（決定記録 0094）
 
 import { placeholderImage } from "./demo-data.ts";
 import type { DemoEvents } from "./demo-events.ts";
@@ -101,16 +101,21 @@ export class DemoLinking {
     private eventImages: (eventId: string) => { assetId: string; previewUrl: string }[] = () => [],
   ) {}
 
-  /** 代表の写真（ほかの記事でその出来事に付けた画像 → 出来事の素材 → 日程のまとまりの素材） */
-  private cover(eventId: string, parentId: string | null, postId: string) {
-    const linked = this.posts
-      .filter((p) => p.id !== postId)
-      .flatMap((p) => p.images)
-      .find((i) => i.events.includes(eventId));
-    if (linked) return { fileAssetId: linked.assetId, previewUrl: linked.previewUrl };
-    const material =
-      this.eventImages(eventId)[0] ?? (parentId ? this.eventImages(parentId)[0] : undefined);
-    return material ? { fileAssetId: material.assetId, previewUrl: material.previewUrl } : null;
+  /**
+   * 代表の写真（その出来事を先に、無ければ関わる出来事（まとまりの行なら日程、日程ならまとまり））。ほかの記事で
+   * 付けた画像 → 出来事の素材の順
+   */
+  private cover(eventId: string, related: string[], postId: string) {
+    for (const id of [eventId, ...related]) {
+      const linked = this.posts
+        .filter((p) => p.id !== postId)
+        .flatMap((p) => p.images)
+        .find((i) => i.events.includes(id));
+      if (linked) return { fileAssetId: linked.assetId, previewUrl: linked.previewUrl };
+      const material = this.eventImages(id)[0];
+      if (material) return { fileAssetId: material.assetId, previewUrl: material.previewUrl };
+    }
+    return null;
   }
 
   private eventRef(id: string): LinkingEvent | null {
@@ -140,11 +145,13 @@ export class DemoLinking {
     const toDate = new Date(Date.parse(`${date}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
     const text = normalize(post.text);
     const used = new Set(post.images.flatMap((i) => i.events));
-    const out: LinkingCandidate[] = [];
-    for (const e of this.events.linkingEvents()) {
-      const end = e.endsOn ?? e.startsOn;
-      if (!e.startsOn || !end || end < fromDate || e.startsOn > toDate) continue;
-      if (e.subjectStatus === "not_appearing" || e.subjectStatus === "cancelled") continue;
+    const events = this.events
+      .linkingEvents()
+      .filter((e) => e.subjectStatus !== "not_appearing" && e.subjectStatus !== "cancelled");
+    type DemoEvent = (typeof events)[number];
+
+    /** 日付の近さを除く手がかり */
+    const reasonsOf = (e: DemoEvent): LinkingReason[] => {
       const reasons: LinkingReason[] = [];
       const names = [e.title, e.parentTitle, ...e.aliases]
         .filter((n): n is string => !!n)
@@ -159,8 +166,27 @@ export class DemoLinking {
         if (part)
           reasons.push({ kind: "title_part", strength: "medium", text: `本文に「${part}」` });
       }
-      const isUsed = used.has(e.id);
-      if (isUsed) reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+      if (used.has(e.id)) {
+        reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+      }
+      return reasons;
+    };
+    const weight = { strong: 3, medium: 1.5, weak: 0 } as const;
+    const dateScore = (daysAfter: number) => (daysAfter < 0 ? 0.5 : 1 / (1 + daysAfter / 7));
+    const scoreOf = (reasons: LinkingReason[], isUsed: boolean, daysAfter: number) =>
+      Math.round(
+        (reasons.reduce((n, r) => n + weight[r.strength], 0) +
+          (isUsed ? 0.5 : 0) +
+          dateScore(daysAfter)) *
+          100,
+      ) / 100;
+    const byScore = (a: LinkingCandidate, b: LinkingCandidate) =>
+      b.score - a.score || a.event.id.localeCompare(b.event.id);
+
+    const one = (e: DemoEvent): LinkingCandidate | null => {
+      const end = e.endsOn ?? e.startsOn;
+      if (!e.startsOn || !end || end < fromDate || e.startsOn > toDate) return null;
+      const reasons = reasonsOf(e);
       const daysAfter = Math.round(
         (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${end}T00:00:00Z`)) / DAY,
       );
@@ -171,24 +197,65 @@ export class DemoLinking {
           text: daysAfter < 0 ? "投稿の翌日" : daysAfter === 0 ? "投稿と同じ日" : "投稿の前日",
         });
       }
-      const weight = { strong: 3, medium: 1.5, weak: 0 } as const;
-      const score =
-        reasons.reduce((s, r) => s + weight[r.strength], 0) +
-        (daysAfter < 0 ? 0.5 : 1 / (1 + daysAfter / 7));
       const ref = this.eventRef(e.id);
-      if (!ref) continue;
-      out.push({
+      if (!ref) return null;
+      return {
         event: ref,
-        score: Math.round(score * 100) / 100,
+        score: scoreOf(reasons, used.has(e.id), daysAfter),
         strong: reasons.some((r) => r.strength === "strong"),
         daysAfter,
         reasons,
-        usedInPost: isUsed,
+        usedInPost: used.has(e.id),
         subjectStatus: e.subjectStatus,
         statusEventId: e.statusEventId,
+      };
+    };
+
+    // 日程を持つまとまりは 1 行にまとめ、期間に入る日程を中に並べる（決定記録 0094）
+    const groups = events.filter((e) => e.isGroup);
+    const days = new Map<string, LinkingCandidate[]>();
+    const out: LinkingCandidate[] = [];
+    for (const e of events) {
+      if (e.isGroup) continue;
+      const c = one(e);
+      if (!c) continue;
+      if (e.isSchedule && e.parentId && groups.some((g) => g.id === e.parentId)) {
+        days.set(e.parentId, [...(days.get(e.parentId) ?? []), c]);
+      } else out.push(c);
+    }
+    for (const g of groups) {
+      const list = days.get(g.id);
+      const ref = this.eventRef(g.id);
+      if (!list?.length || !ref) continue;
+      const best = [...list].sort(byScore)[0] as LinkingCandidate;
+      const own = reasonsOf(g);
+      const seen = new Set<string>();
+      const order = { strong: 0, medium: 1, weak: 2 } as const;
+      const reasons = [...own, ...list.flatMap((d) => d.reasons.filter((r) => r.kind !== "date"))]
+        .concat(best.reasons.filter((r) => r.kind === "date"))
+        .filter((r) => !seen.has(r.kind + r.text) && !!seen.add(r.kind + r.text))
+        .sort((a, b) => order[a.strength] - order[b.strength]);
+      out.push({
+        event: ref,
+        score: Math.max(scoreOf(own, used.has(g.id), best.daysAfter), best.score),
+        strong: reasons.some((r) => r.strength === "strong"),
+        daysAfter: best.daysAfter,
+        reasons,
+        usedInPost: used.has(g.id) || list.some((d) => d.usedInPost),
+        subjectStatus: g.subjectStatus,
+        statusEventId: g.statusEventId,
+        schedules: list
+          .sort((a, b) => (a.event.startsOn ?? "").localeCompare(b.event.startsOn ?? ""))
+          .map((d) => ({
+            event: d.event,
+            reasons: d.reasons,
+            daysAfter: d.daysAfter,
+            usedInPost: d.usedInPost,
+            best: list.length > 1 && d === best,
+          })),
       });
     }
-    return out.sort((a, b) => b.score - a.score || a.event.id.localeCompare(b.event.id));
+    return out.sort(byScore);
   }
 
   list(query: LinkingQuery): LinkingList {
@@ -215,11 +282,16 @@ export class DemoLinking {
         events.set(c.event.id, { ...c.event, count: (events.get(c.event.id)?.count ?? 0) + 1 });
       }
     }
-    // まとまりを選んだら、その日程が候補の記事も出す
+    // まとまりを選べば日程が候補の記事も、日程を選べばその日程を含む行が候補の記事も出す
     const hasEvent = (r: (typeof rows)[number]) =>
       r.candidates
         .slice(0, 5)
-        .some((c) => c.event.id === query.eventId || c.event.parentId === query.eventId);
+        .some(
+          (c) =>
+            c.event.id === query.eventId ||
+            c.event.parentId === query.eventId ||
+            (c.schedules ?? []).some((d) => d.event.id === query.eventId),
+        );
     const filtered = byKind
       .filter((r) => !query.eventId || hasEvent(r))
       .filter((r) => !query.strong || r.candidates[0]?.strong);
@@ -285,7 +357,17 @@ export class DemoLinking {
       })),
       candidates: this.candidates(post)
         .slice(0, 8)
-        .map((c) => ({ ...c, cover: this.cover(c.event.id, c.event.parentId, post.id) })),
+        .map((c) => ({
+          ...c,
+          cover: this.cover(
+            c.event.id,
+            [
+              ...(c.schedules ?? []).map((d) => d.event.id),
+              ...(c.event.parentId ? [c.event.parentId] : []),
+            ],
+            post.id,
+          ),
+        })),
       monthsBefore: 3,
     };
   }

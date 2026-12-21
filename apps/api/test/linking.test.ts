@@ -21,7 +21,7 @@ async function one<T extends Record<string, unknown>>(
 
 /**
  * 蓄積対象の人物が書いたブログの記事 1 件（画像 3 枚。原本あり）と、出来事 3 つ
- * - 公演の日程「架空の冬のライブ 1 日目」（別名「冬ライブ」）と、本人が出ていない公演
+ * - 公演「架空の冬のライブ」の日程 2 つ（1 日目は別名「冬ライブ」）と、本人が出ていない公演
  * - 3 か月より前の出来事
  */
 async function setup(ctx: Ctx) {
@@ -80,6 +80,12 @@ async function setup(ctx: Ctx) {
        '{"aliases": ["冬ライブ"]}', 'public') returning id`,
     [tour.id],
   );
+  const day2 = await one<{ id: string }>(
+    ctx,
+    `insert into public.events (kind, title, parent_id, starts_on, date_precision, classification)
+     values ('performance', '架空の冬のライブ 2 日目', $1, '2026-12-10', 'day', 'public') returning id`,
+    [tour.id],
+  );
   const absent = await one<{ id: string }>(
     ctx,
     `insert into public.events (kind, title, starts_on, date_precision, classification)
@@ -106,6 +112,7 @@ async function setup(ctx: Ctx) {
     images,
     tour: tour.id,
     day1: day1.id,
+    day2: day2.id,
     absent: absent.id,
     old: old.id,
     announcement: announcement.id,
@@ -131,6 +138,12 @@ interface Card {
     strong: boolean;
     reasons: { kind: string; text: string }[];
     used_in_post: boolean;
+    schedules: {
+      event: { id: string };
+      reasons: { kind: string; text: string }[];
+      used_in_post: boolean;
+      best: boolean;
+    }[];
   }[];
 }
 
@@ -140,21 +153,27 @@ const card = async (ctx: Ctx, token: string, post: string) =>
   (await (await ctx.call("GET", `/linking/posts/${post}`, undefined, token)).json()) as Card;
 
 describe("紐付けの一覧と候補", () => {
-  it("本人の記事の、出来事の付いていない画像を出し、別名が本文にある日程を候補の 1 位にする", () =>
+  it("本人の記事の、出来事の付いていない画像を出し、別名が本文にある日程のまとまりを 1 行にして候補の 1 位にする", () =>
     withApi(async (ctx) => {
       const s = await setup(ctx);
       const token = await worker(ctx);
       const l = await list(ctx, token);
       expect(l.counts.todo).toBe(1);
       expect(l.items[0]).toMatchObject({ post_id: s.post, images_total: 3, images_remaining: 3 });
-      expect(l.items[0]?.best).toMatchObject({ event: { id: s.day1 }, strong: true });
+      expect(l.items[0]?.best).toMatchObject({ event: { id: s.tour }, strong: true });
 
       const c = await card(ctx, token, s.post);
       const ids = c.candidates.map((x) => x.event.id);
-      expect(ids[0]).toBe(s.day1);
+      // まとまりの行の中に、日程を日付の順に並べ、手がかりのある日程に印を付ける（決定記録 0094）
+      expect(ids[0]).toBe(s.tour);
       expect(c.candidates[0]?.reasons.map((r) => r.text)).toContain("本文に「冬ライブ」");
-      // 日程を持つまとまり・本人が出ていない出来事・3 か月より前の出来事・公式発表は候補にしない
-      expect(ids).not.toContain(s.tour);
+      expect(c.candidates[0]?.schedules.map((d) => [d.event.id, d.best])).toEqual([
+        [s.day1, true],
+        [s.day2, false],
+      ]);
+      // 日程は単独の行にしない。本人が出ていない出来事・3 か月より前の出来事・公式発表は候補にしない
+      expect(ids).not.toContain(s.day1);
+      expect(ids).not.toContain(s.day2);
       expect(ids).not.toContain(s.absent);
       expect(ids).not.toContain(s.old);
       expect(ids).not.toContain(s.announcement);
@@ -180,7 +199,9 @@ describe("紐付けの一覧と候補", () => {
       expect(eventsOf(0)).toEqual([s.day1]);
       expect(eventsOf(1)).toEqual([s.day1, s.absent].sort());
       expect(eventsOf(2)).toEqual([]);
-      expect(c.candidates.find((x) => x.event.id === s.day1)?.used_in_post).toBe(true);
+      const row = c.candidates.find((x) => x.event.id === s.tour);
+      expect(row?.used_in_post).toBe(true);
+      expect(row?.schedules.find((d) => d.event.id === s.day1)?.used_in_post).toBe(true);
       expect((await list(ctx, token)).items[0]?.images_remaining).toBe(1);
 
       const detail = (await (
@@ -199,6 +220,18 @@ describe("紐付けの一覧と候補", () => {
       ).toBe(200);
       const after = await card(ctx, token, s.post);
       expect(after.images[1]?.events.map((e) => e.id)).toEqual([s.day1]);
+
+      // どの日か分からない画像は、まとまり全体に付けられる。まとまりの画面にその画像だけが出る
+      const third = s.images[2]!;
+      expect((await link([third], s.tour)).status).toBe(201);
+      const tour = (await (
+        await ctx.call("GET", `/events/${s.tour}`, undefined, token)
+      ).json()) as {
+        materials: { post_id: string; images: { asset_id: string }[] }[];
+      };
+      expect(
+        tour.materials.find((m) => m.post_id === s.post)?.images.map((i) => i.asset_id),
+      ).toEqual([third]);
     }));
 
   it("「関係ない」にした画像は一覧から外れ、取り消すと戻る。全部答えた記事は済みに移る", () =>
@@ -284,9 +317,11 @@ describe("紐付けの一覧と候補", () => {
       expect(l.items.map((i) => i.post_id)).toEqual([s.post]);
       // 同じ画像がその出来事に付いている、という手がかり
       const c = await card(ctx, token, s.post);
-      expect(c.candidates.find((x) => x.event.id === s.day1)?.reasons.map((r) => r.kind)).toContain(
-        "same_image",
-      );
+      const row = c.candidates.find((x) => x.event.id === s.tour);
+      expect(row?.reasons.map((r) => r.kind)).toContain("same_image");
+      expect(
+        row?.schedules.find((d) => d.event.id === s.day1)?.reasons.map((r) => r.kind),
+      ).toContain("same_image");
 
       await ctx.call(
         "POST",
@@ -303,7 +338,7 @@ describe("紐付けの一覧と候補", () => {
       expect(Number(copied.n)).toBe(1);
     }));
 
-  it("候補の出来事に代表の写真を添える。出来事の画面から開くと、その出来事（まとまりなら日程）の候補で絞れる", () =>
+  it("候補の出来事に代表の写真を添える。出来事の画面から開くと、その出来事（まとまり・日程）の候補で絞れる", () =>
     withApi(async (ctx) => {
       const s = await setup(ctx);
       const token = await worker(ctx);
@@ -342,24 +377,30 @@ describe("紐付けの一覧と候補", () => {
         return c.candidates.find((x) => x.event.id === eventId)?.cover_file_asset_id;
       };
 
-      expect(await coverOf(s.day1)).toBeNull();
-      // 日程に写真が無ければ、まとまりに付いている写真
-      const tourPhoto = await photo("a", s.tour, "post");
-      expect(await coverOf(s.day1)).toBe(tourPhoto);
-      // 日程そのものに付いている写真を先にする。開いている記事の画像は使わない
+      expect(await coverOf(s.tour)).toBeNull();
+      // まとまりに写真が無ければ、日程に付いている写真
       const dayPhoto = await photo("b", s.day1, "asset");
+      expect(await coverOf(s.tour)).toBe(dayPhoto);
+      // 開いている記事の画像は使わない
       await ctx.call(
         "POST",
         "/linking/link",
-        { asset_ids: [s.images[0]], event_id: s.day1 },
+        { asset_ids: [s.images[0]], event_id: s.tour },
         token,
       );
-      expect(await coverOf(s.day1)).toBe(dayPhoto);
+      expect(await coverOf(s.tour)).toBe(dayPhoto);
+      // まとまりそのものに付いている写真を先にする
+      const tourPhoto = await photo("a", s.tour, "post");
+      expect(await coverOf(s.tour)).toBe(tourPhoto);
 
       // 出来事の画面から開く: まとまりを選ぶと、日程が候補の記事が出る。選択肢にまとまりも出る
       const byTour = await list(ctx, token, `?event_id=${s.tour}`);
       expect(byTour.items.map((i) => i.post_id)).toEqual([s.post]);
       expect(byTour.events.find((e) => e.id === s.tour)?.count).toBe(1);
+      // 日程を選ぶと、その日程を含む行が候補の記事が出る。日程は行ではないので、選択肢に足す
+      const byDay = await list(ctx, token, `?event_id=${s.day1}`);
+      expect(byDay.items.map((i) => i.post_id)).toEqual([s.post]);
+      expect(byDay.events.find((e) => e.id === s.day1)?.count).toBe(1);
       // 候補に出ない出来事でも、選択肢には出す（記事は 0 件）
       const byOld = await list(ctx, token, `?event_id=${s.old}`);
       expect(byOld.total).toBe(0);
@@ -395,6 +436,8 @@ describe("候補の点の付け方", () => {
     people: null,
     subject_status: null,
     status_event_id: id,
+    is_schedule: false,
+    is_group: false,
     ...extra,
   });
   const base = {
@@ -426,5 +469,30 @@ describe("候補の点の付け方", () => {
     expect(scored.map((s) => s.event.id)).toEqual(["near", "song", "people"]);
     expect(scored[0]?.strong).toBe(true);
     expect(scored.find((s) => s.event.id === "song")?.reasons.map((r) => r.kind)).toContain("song");
+  });
+
+  it("日程を持つまとまりは 1 行にまとめ、期間に入る日程を中に並べる。期間に入る日程が無いまとまりは出さない", () => {
+    const schedule = (id: string, parent: string, starts_on: string) =>
+      event(id, { parent_id: parent, is_schedule: true, starts_on, status_event_id: parent });
+    const scored = scoreCandidates({ ...base, used: new Set(["d1"]) }, [
+      event("tour", { is_group: true, starts_on: "2026-12-09", ends_on: "2026-12-17" }),
+      schedule("d1", "tour", "2026-12-09"),
+      schedule("d2", "tour", "2026-12-17"),
+      event("old-tour", { is_group: true, starts_on: "2026-08-01", date_precision: "month" }),
+      schedule("d3", "old-tour", "2026-08-01"),
+      event("other", { starts_on: "2026-12-15" }),
+    ]);
+    expect(scored.map((s) => s.event.id)).toEqual(["tour", "other"]);
+    const tour = scored[0];
+    // 中の日程は日付の順。いちばん当てはまりそうな日程（この記事でもう付けた d1）に印
+    expect(tour?.schedules.map((d) => [d.event.id, d.best])).toEqual([
+      ["d1", true],
+      ["d2", false],
+    ]);
+    expect(tour?.used_in_post).toBe(true);
+    // 行の日付の手がかりは、印の付いた日程のもの（d2 の「投稿の前日」は日程のボタンに出す）
+    expect(tour?.reasons.map((r) => r.text)).toEqual(["この記事でもう付けた"]);
+    expect(tour?.schedules[1]?.reasons.map((r) => r.text)).toEqual(["投稿の前日"]);
+    expect(tour?.status_event_id).toBe("tour");
   });
 });
