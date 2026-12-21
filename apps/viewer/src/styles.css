@@ -6499,3 +6499,300 @@ button.participation {
 .event-image-group h4 .quiet {
   font-weight: 400;
 }
+
+/* 紐付け（出来事の付いていない画像を出来事に付ける。決定記録 0092） */
+.linking-filters {
+  flex-wrap: wrap;
+  column-gap: 16px;
+}
+.linking-filters .intake-sort select {
+  max-width: 220px;
+}
+.linking-strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.linking-best {
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  color: var(--muted);
+}
+.linking-best.is-strong {
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+.linking-empty {
+  margin: 24px;
+}
+.linking-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.linking-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.linking-head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.linking-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+  color: var(--text);
+}
+.linking-text mark {
+  background: var(--warn-bg);
+  color: inherit;
+  border-bottom: 2px solid var(--warn-border);
+}
+.linking-images {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.linking-image {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.linking-image-pick {
+  position: relative;
+  display: block;
+  padding: 0;
+  aspect-ratio: 3 / 4;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  overflow: hidden;
+  cursor: pointer;
+}
+.linking-image-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.linking-image.is-selected .linking-image-pick {
+  border-color: var(--focus);
+}
+.linking-image-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--focus);
+  color: #fff;
+}
+.linking-image-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.linking-image-open {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.linking-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.linking-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--info-bg);
+  color: var(--info-ink);
+}
+.linking-chip a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+}
+.linking-chip.is-unrelated {
+  background: var(--subtle);
+  color: var(--muted);
+  justify-content: space-between;
+}
+.linking-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.linking-candidates h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.linking-candidates h3 .quiet {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: normal;
+}
+.linking-candidates ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.linking-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.linking-candidate.is-strong {
+  border-color: var(--success-ink);
+}
+/* 候補の出来事の代表の写真（衣装や会場を見比べる） */
+.linking-cover {
+  flex: none;
+  width: 42px;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--subtle);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.linking-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.linking-cover.is-empty {
+  border-style: dashed;
+  cursor: default;
+}
+.linking-candidate-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.linking-candidate-name {
+  font-size: 14px;
+  color: var(--ink);
+}
+.linking-candidate-days {
+  font-size: 12px;
+}
+.linking-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.linking-reason {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  color: var(--muted);
+}
+.linking-reason.is-strong {
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+.linking-appeared {
+  font-size: 12px;
+}
+.linking-candidates kbd,
+.linking-actions kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-family: var(--sans);
+  font-size: 11px;
+  color: var(--muted);
+}
+.linking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.linking-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.linking-search {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.linking-search label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.linking-search input {
+  flex: 1;
+}
+.linking-search-results {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.linking-search-results button {
+  width: 100%;
+  text-align: left;
+}
+.linking-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--success-ink);
+}

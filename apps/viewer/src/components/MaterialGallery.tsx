@@ -17,7 +17,7 @@ export interface GalleryImage extends EventMaterialImage {
 }
 
 /** 画像を読む。previewUrl があればそれ（デモ版）、無ければ API から読む。undefined は読んでいる途中、null は読めない */
-function useImage(
+export function useImage(
   image: GalleryImage | null,
   kind: "thumbnail" | "original",
 ): string | null | undefined {

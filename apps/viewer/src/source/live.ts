@@ -12,6 +12,11 @@ import { triageItemOf } from "./triage.ts";
 import { type EpisodeRow, WORK_WHOLE } from "./regular.ts";
 import {
   type Dashboard,
+  type LinkingCard,
+  type LinkingEvent,
+  type LinkingList,
+  type LinkingQuery,
+  type LinkingReason,
   type WorkGrouping,
   type WorkSummary,
   type WorkView,
@@ -521,6 +526,136 @@ export class LiveSource implements ArchiveSource {
     await this.api("POST", `/faces/${encodeURIComponent(id)}/undo`);
   }
 
+  async listLinking(query: LinkingQuery): Promise<LinkingList> {
+    const params = new URLSearchParams({ tab: query.tab, target: query.target, sort: query.sort });
+    if (query.kind) params.set("kind", query.kind);
+    if (query.eventId) params.set("event_id", query.eventId);
+    if (query.strong) params.set("strong", "1");
+    const r = await this.api<{
+      total: number;
+      counts: { todo: number; done: number };
+      kinds: { kind: string; count: number }[];
+      events: (ApiLinkingEvent & { count: number })[];
+      items: {
+        post_id: string;
+        title: string | null;
+        author_name: string | null;
+        channel_name: string;
+        channel_kind: string;
+        published_at: string | null;
+        images_total: number;
+        images_remaining: number;
+        best: { event: ApiLinkingEvent; strong: boolean; reasons: LinkingReason[] } | null;
+      }[];
+    }>("GET", `/linking?${params}`);
+    return {
+      total: r.total,
+      counts: r.counts,
+      kinds: r.kinds,
+      events: r.events.map((e) => ({ ...linkingEventOf(e), count: e.count })),
+      items: r.items.map((i) => ({
+        postId: i.post_id,
+        title: i.title,
+        authorName: i.author_name,
+        channelName: i.channel_name,
+        channelKind: i.channel_kind,
+        publishedAt: i.published_at,
+        imagesTotal: i.images_total,
+        imagesRemaining: i.images_remaining,
+        best: i.best && {
+          event: linkingEventOf(i.best.event),
+          strong: i.best.strong,
+          reasons: i.best.reasons,
+        },
+      })),
+    };
+  }
+
+  async getLinkingPost(postId: string): Promise<LinkingCard> {
+    const r = await this.api<{
+      post: {
+        id: string;
+        title: string | null;
+        url: string | null;
+        published_at: string | null;
+        channel_name: string;
+        channel_kind: string;
+        author_name: string | null;
+        text: string;
+      };
+      images: {
+        asset_id: string;
+        file_asset_id: string | null;
+        own: boolean;
+        events: ApiLinkingEvent[];
+        decision: string | null;
+      }[];
+      candidates: {
+        event: ApiLinkingEvent;
+        score: number;
+        strong: boolean;
+        days_after: number;
+        reasons: LinkingReason[];
+        used_in_post: boolean;
+        subject_status: ParticipantStatus | null;
+        status_event_id: string;
+        cover_file_asset_id: string | null;
+      }[];
+      months_before: number;
+    }>("GET", `/linking/posts/${encodeURIComponent(postId)}`);
+    return {
+      post: {
+        id: r.post.id,
+        title: r.post.title,
+        url: r.post.url,
+        publishedAt: r.post.published_at,
+        channelName: r.post.channel_name,
+        channelKind: r.post.channel_kind,
+        authorName: r.post.author_name,
+        text: r.post.text,
+      },
+      images: r.images.map((i) => ({
+        assetId: i.asset_id,
+        fileAssetId: i.file_asset_id,
+        own: i.own,
+        events: i.events.map(linkingEventOf),
+        decision: i.decision,
+      })),
+      candidates: r.candidates.map((c) => ({
+        event: linkingEventOf(c.event),
+        score: c.score,
+        strong: c.strong,
+        daysAfter: c.days_after,
+        reasons: c.reasons,
+        usedInPost: c.used_in_post,
+        subjectStatus: c.subject_status,
+        statusEventId: c.status_event_id,
+        cover: c.cover_file_asset_id ? { fileAssetId: c.cover_file_asset_id } : null,
+      })),
+      monthsBefore: r.months_before,
+    };
+  }
+
+  async linkImages(assetIds: string[], eventId: string, created?: boolean): Promise<void> {
+    await this.api("POST", "/linking/link", {
+      asset_ids: assetIds,
+      event_id: eventId,
+      ...(created ? { created: true } : {}),
+    });
+  }
+
+  async unlinkImage(assetId: string, eventId: string): Promise<void> {
+    await this.api("POST", "/linking/unlink", { asset_id: assetId, event_id: eventId });
+  }
+
+  async markUnrelated(assetIds: string[]): Promise<void> {
+    await this.api("POST", "/linking/unrelated", { asset_ids: assetIds });
+  }
+
+  async undoUnrelated(assetId: string): Promise<void> {
+    await this.api("POST", "/linking/undo", { asset_id: assetId });
+  }
+
   async listFaceReview(
     entityId?: string,
   ): Promise<{ totalPending: number; items: FaceReviewItem[] }> {
@@ -838,6 +973,7 @@ export class LiveSource implements ArchiveSource {
         participation_missing?: { count: number; events: Ev[] } | null;
         episodes_without_work?: { count: number; events: Ev[] };
         similar_images?: { count: number; unhashed: number };
+        unlinked_images?: number | null;
       };
       data: {
         posts: { channel_id: string; name: string; kind: string; count: number }[];
@@ -895,6 +1031,7 @@ export class LiveSource implements ArchiveSource {
           events: (t.episodes_without_work?.events ?? []).map(ev),
         },
         similarImages: t.similar_images ?? { count: 0, unhashed: 0 },
+        unlinkedImages: t.unlinked_images ?? null,
       },
       data: {
         posts: r.data.posts.map((p) => ({
@@ -2138,6 +2275,9 @@ export class LiveSource implements ArchiveSource {
           .filter((x): x is { url: string } => typeof x.url === "string")
           .map((x) => ({ url: x.url }))
       : [];
+    const aliases = Array.isArray(attributes["aliases"])
+      ? (attributes["aliases"] as unknown[]).filter((x): x is string => typeof x === "string")
+      : [];
     return {
       id: e.id,
       kind: e.kind,
@@ -2158,6 +2298,7 @@ export class LiveSource implements ArchiveSource {
       startsAt: e.starts_at,
       endsAt: e.ends_at,
       sources,
+      aliases,
       classification: e.classification,
       participants: participants.map((p) => ({
         entityId: p.entity_id,
@@ -2211,6 +2352,7 @@ export class LiveSource implements ArchiveSource {
       venue_id: input.venueId,
       episode_number: input.episodeNumber,
       part: input.part ?? null,
+      ...(input.aliases ? { aliases: input.aliases } : {}),
       starts_on: input.startsOn,
       ends_on: input.endsOn,
       date_precision: input.datePrecision,
@@ -2535,5 +2677,32 @@ function faceFromApi(f: ApiFace): FaceReviewItem {
     })),
     assets: f.assets.map((a) => ({ assetId: a.id, postId: a.post_id, postTitle: a.post_title })),
     tagged: f.tagged,
+  };
+}
+
+/** 紐付けの API が返す出来事 */
+interface ApiLinkingEvent {
+  id: string;
+  title: string | null;
+  kind: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  date_precision: string | null;
+  parent_id: string | null;
+  parent_title: string | null;
+  part: string | null;
+}
+
+function linkingEventOf(e: ApiLinkingEvent): LinkingEvent {
+  return {
+    id: e.id,
+    title: e.title,
+    kind: e.kind,
+    startsOn: e.starts_on,
+    endsOn: e.ends_on,
+    datePrecision: e.date_precision,
+    parentId: e.parent_id,
+    parentTitle: e.parent_title,
+    part: e.part,
   };
 }

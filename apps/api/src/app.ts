@@ -117,6 +117,7 @@ import { addImageHashes } from "./image-hash.ts";
 import { nudgeImageHashJob } from "./image-hash-job.ts";
 import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { registerFaceRoutes } from "./faces.ts";
+import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
 
 const uuid = z.uuid();
@@ -344,6 +345,7 @@ export function createApp(
   app.use("*", requireMember(db, auth), writesNeedWorker);
   registerSimilarRoutes(app, db);
   registerFaceRoutes(app, db);
+  registerLinkingRoutes(app, db);
   registerEventRoutes(app, db);
   registerArticleRoutes(app, db);
   registerSetlistRoutes(app, db);
@@ -552,6 +554,8 @@ export function createApp(
     return c.json({
       pending: sum("pending"),
       triage: { blog: sum("triage", SOURCE_KINDS.blog), news: sum("triage", SOURCE_KINDS.news) },
+      // 出来事の付いていない本人の画像（紐付けの画面。設計書 決定記録 0092）
+      linking: await countUnlinkedImages(db),
     });
   });
 

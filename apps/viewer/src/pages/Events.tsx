@@ -253,6 +253,8 @@ interface FormState {
   episodeNumber: string;
   /** 部（日程のとき。1 部・昼公演など） */
   part: string;
+  /** 題名と違う呼び方（「、」区切り。紐付けの候補を並べる手がかり。決定記録 0092） */
+  aliases: string;
   work: Picked | null;
   venue: Picked | null;
   parent: Picked | null;
@@ -309,6 +311,7 @@ function emptyForm(subjects: RefLabel[], parent: Picked | null): FormState {
     endTime: "",
     episodeNumber: "",
     part: "",
+    aliases: "",
     work: null,
     venue: null,
     parent,
@@ -342,6 +345,7 @@ function formOf(e: EventDetail, subjects: RefLabel[]): FormState {
     endTime: jstTime(e.endsAt),
     episodeNumber: e.episodeNumber === null ? "" : String(e.episodeNumber),
     part: e.part ?? "",
+    aliases: (e.aliases ?? []).join("、"),
     work: e.workId ? { id: e.workId, label: e.workName ?? "（名前なし）" } : null,
     venue: e.venueId ? { id: e.venueId, label: e.venueName ?? "（名前なし）" } : null,
     parent: e.parentId ? { id: e.parentId, label: e.parentTitle ?? "（題名なし）" } : null,
@@ -404,6 +408,7 @@ function toInput(f: FormState): { input: EventInput } | { problems: string[] } {
       venueId: f.venue?.id ?? null,
       episodeNumber: f.kind === "episode" ? episodeNumber : null,
       part: f.parent && f.kind !== "episode" && f.part.trim() ? f.part.trim() : null,
+      aliases: aliasesOf(f.aliases),
       startsOn,
       endsOn,
       datePrecision: startsOn ? f.precision : null,
@@ -679,6 +684,19 @@ function EventForm({
               placeholder="例: 番組名 第 12 回 / 誌名 12 月号 / ツアー名 東京 1 日目"
               onChange={(e) => set({ title: e.target.value })}
             />
+          </div>
+          <div className="field">
+            <label htmlFor={`${formId}-aliases`}>別名（任意）</label>
+            <input
+              id={`${formId}-aliases`}
+              value={f.aliases}
+              placeholder="例: ひなくり、ひなくり2026"
+              aria-describedby={`${formId}-aliases-hint`}
+              onChange={(e) => set({ aliases: e.target.value })}
+            />
+            <span className="field-hint" id={`${formId}-aliases-hint`}>
+              題名と違う呼び方を「、」で区切って入れます。ブログなどの本文にこの言葉があると、紐付けの候補の上に出します
+            </span>
           </div>
         </section>
 
@@ -1089,6 +1107,18 @@ function isScheduleParent(kind: string | null | undefined): boolean {
 }
 
 /** 日程の題名: まとまりの題名 + 月/日（+ 部） */
+/** 別名の欄（「、」・「,」・改行区切り）を、重なりの無い一覧にする */
+export function aliasesOf(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(/[、,，\n]+/)
+        .map((a) => a.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 function scheduleTitle(parent: string, date: string, part: string): string {
   const [, m, d] = date.split("-");
   return `${parent} ${Number(m)}/${Number(d)}${part ? ` ${part}` : ""}`;

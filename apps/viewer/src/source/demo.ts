@@ -21,6 +21,7 @@ import { proposeSubjectLinks } from "@aletheia/intake/mentions";
 import { hasOnlyAuthor } from "./tags.ts";
 import { draftTitle, draftWarnings, reviewReasons, untaggedImages } from "./summarize.ts";
 import { DemoEvents } from "./demo-events.ts";
+import { DemoLinking } from "./demo-linking.ts";
 import type { EpisodeRow } from "./regular.ts";
 import {
   byNewest,
@@ -75,6 +76,9 @@ import {
   type Role,
   type SearchHit,
   SourceError,
+  type LinkingCard,
+  type LinkingList,
+  type LinkingQuery,
   type MenuCounts,
   type TriageCounts,
   type TriageMentionFilter,
@@ -141,6 +145,13 @@ export class DemoSource implements ArchiveSource {
   private pageHtml = new Map<string, Record<string, string>>();
   private invites: (InviteView & { token: string })[] = [];
   private events = new DemoEvents();
+  /** 紐付けの見本（決定記録 0092） */
+  // 候補の代表の写真には、出来事に付いている素材の見本の画像を使う
+  readonly linking = new DemoLinking(this.events, (id) =>
+    this.materialsOf(id)
+      .flatMap((m) => m.images)
+      .flatMap((i) => (i.previewUrl ? [{ assetId: i.assetId, previewUrl: i.previewUrl }] : [])),
+  );
   private discarded: { item: DemoTriage; at: string }[] = [];
   private triage: DemoTriage[] = demoTriage().map((t) => ({
     ...t,
@@ -571,6 +582,7 @@ export class DemoSource implements ArchiveSource {
           };
         })(),
         similarImages: { count: this.duplicates.length, unhashed: 0 },
+        unlinkedImages: this.linking.count(),
       },
       data: {
         posts: [...byChannel].map(([name, count]) => ({ channelId: name, name, kind: "", count })),
@@ -608,7 +620,38 @@ export class DemoSource implements ArchiveSource {
     return {
       pending: this.intakes.filter((i) => i.state === "pending").length,
       triage: { blog: this.triage.length - news, news },
+      linking: this.linking.count(),
     };
+  }
+
+  async listLinking(query: LinkingQuery): Promise<LinkingList> {
+    await this.delay();
+    return structuredClone(this.linking.list(query));
+  }
+
+  async getLinkingPost(postId: string): Promise<LinkingCard> {
+    await this.delay();
+    return structuredClone(this.linking.card(postId));
+  }
+
+  async linkImages(assetIds: string[], eventId: string, created?: boolean): Promise<void> {
+    await this.delay();
+    this.linking.link(assetIds, eventId, created);
+  }
+
+  async unlinkImage(assetId: string, eventId: string): Promise<void> {
+    await this.delay();
+    this.linking.unlink(assetId, eventId);
+  }
+
+  async markUnrelated(assetIds: string[]): Promise<void> {
+    await this.delay();
+    this.linking.unrelated(assetIds);
+  }
+
+  async undoUnrelated(assetId: string): Promise<void> {
+    await this.delay();
+    this.linking.undo(assetId);
   }
 
   private find(id: string): DemoIntake {

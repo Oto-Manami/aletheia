@@ -4,6 +4,7 @@ import {
   Images,
   Inbox,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   Music,
@@ -85,6 +86,7 @@ export function Layout() {
   const pendingCount = counts.status === "ready" && counts.data ? counts.data.pending : null;
   const triageCount = (route: TriageRoute) =>
     counts.status === "ready" && counts.data ? counts.data.triage[route] : 0;
+  const linkingCount = counts.status === "ready" && counts.data ? (counts.data.linking ?? 0) : 0;
   const close = () => setMenuOpen(false);
 
   return (
@@ -147,6 +149,17 @@ export function Layout() {
             <NavLink to="/faces" className="nav-item" onClick={close}>
               <ScanFace size={16} aria-hidden="true" />
               顔認識
+            </NavLink>
+          )}
+          {viewer.canWork && (
+            <NavLink to="/linking" className="nav-item" onClick={close}>
+              <Link2 size={16} aria-hidden="true" />
+              紐付け
+              {linkingCount > 0 && (
+                <span className="count" aria-label={`出来事の付いていない画像 ${linkingCount} 枚`}>
+                  {linkingCount}
+                </span>
+              )}
             </NavLink>
           )}
           {viewer.isMember && (
