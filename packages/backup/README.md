@@ -66,9 +66,14 @@ Supabase のデータベースの版が上がったら、`workflow/backup.yml` �
 
 ## 復元
 
-1. 空のデータベースに、`summary.json` の `schema_version` までのマイグレーションを適用する
-2. `sha256sum -c manifest.sha256`（または `verify`）でファイルが壊れていないかを確かめる
+復元先は **PostgreSQL 17 以上**（ダンプは `pg_dump` 17 で作る。16 では先頭の `SET transaction_timeout` で止まる）。本番と同じく、PGroonga と Supabase の役割（`anon`・`authenticated` など）が要る。新しい Supabase のプロジェクトか、`supabase db start` の手元のデータベースに戻す。
+
+1. `sha256sum -c manifest.sha256`（または `verify`）でファイルが壊れていないかを確かめる
+2. 空のデータベースに、`summary.json` の `schema_version` までのマイグレーションを適用する
 3. `gunzip -c dump.sql.gz | psql -v ON_ERROR_STOP=1 "<復元先>"` で行を流し込む（変更履歴などのトリガーは止めた状態で入る）
 4. 表ごとの行数を `summary.json` と照合する
+5. `psql -f restore-check.sql "<復元先>"` で、外部キーの参照先切れ・紐付けの行き先・止まったままのトリガーが無いかを確かめる（流し込みはトリガーを止めて入るため、参照先切れがあっても止まらない）
+
+`schema_version` は、バックアップを取ったときの aletheia の `main` の最新のマイグレーションで、データベースの実際の状態ではない。`main` に入れて SQL をまだ流していないマイグレーションがあった日のバックアップは、それを含んで書かれる。行が流し込めないときは、その日に流したマイグレーションを確かめる。
 
 JSON Lines は、特定のデータベースに頼らずに読むための控え。

@@ -149,6 +149,12 @@ describe("出来事", () => {
   });
 
   it("参加者が作品をその場で作り、出演者を足して出来事を作れる。出来事はすべて公開", async () => {
+    // 作る出来事の日付（2026-12-20）がまだ先の日として扱われるよう、今日を固定する（過ぎた日は出演が「出演した」になる）
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00+09:00"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const user = userEvent.setup();
     const { source } = open("/events/new");
     await screen.findByRole("heading", { name: "出来事を作る" });
