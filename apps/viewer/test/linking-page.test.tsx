@@ -48,14 +48,17 @@ describe("紐付けの画面", () => {
     const user = userEvent.setup();
     const { source, router } = open(`/linking/${POST}`);
     const candidates = await screen.findByRole("region", { name: "出来事の候補" });
-    // 本文の題名の一部（「冬の試験公演」）から、公演の日程が候補に出る
-    const winter = await within(candidates).findByRole("button", {
-      // 代表の写真のボタン（「…」の写真を大きく見る）ではなく、出来事を選ぶボタン
-      name: /^(?!「).*冬の試験公演 1 日目/,
-    });
+    // 本文の題名の一部（「冬の試験公演」）から、公演のまとまりが 1 行で候補に出て、行の中に日程が並ぶ
+    const first = (await within(candidates).findAllByRole("listitem"))[0]!;
+    expect(
+      within(first).getByRole("button", { name: /^(?!「).*冬の試験公演（架空ホール）/ }),
+    ).toBeTruthy();
+    const winter = within(
+      within(first).getByRole("group", { name: /冬の試験公演（架空ホール）.*の日程/ }),
+    ).getByRole("button", { name: /^12\/1 1 日目/ });
     expect(within(candidates).getAllByText("本文に「冬の試験公演」").length).toBeGreaterThan(0);
 
-    // 4 枚とも選ばれている。後ろの 2 枚を外して、前の 2 枚を公演に付ける
+    // 4 枚とも選ばれている。後ろの 2 枚を外して、前の 2 枚を公演の 1 日目に付ける
     expect(images().getAllByRole("button", { pressed: true })).toHaveLength(4);
     await user.click(images().getByRole("button", { name: "画像 3（選んでいます）" }));
     await user.click(images().getByRole("button", { name: "画像 4（選んでいます）" }));
@@ -129,12 +132,33 @@ describe("紐付けの画面", () => {
     const user = userEvent.setup();
     open(`/linking/${POST}`);
     const candidates = await screen.findByRole("region", { name: "出来事の候補" });
-    // 日程に写真が無いので、まとまり（冬の試験公演）に付いている写真を出す
+    // まとまり（冬の試験公演）の行に、まとまりに付いている写真を出す
     const cover = await within(candidates).findByRole("button", {
-      name: "「冬の試験公演 1 日目（2026年12月1日）」の写真を大きく見る",
+      name: /^「冬の試験公演（架空ホール）.*」の写真を大きく見る$/,
     });
     await user.click(cover);
     expect(await screen.findByRole("dialog", { name: "元の画像" })).toBeTruthy();
+  });
+
+  it("まとまりの行を選ぶと、どの日か分からない写真をまとまり全体に付けられる", async () => {
+    const user = userEvent.setup();
+    open(`/linking/${POST}`);
+    const candidates = await screen.findByRole("region", { name: "出来事の候補" });
+    const first = (await within(candidates).findAllByRole("listitem"))[0]!;
+    await user.click(images().getByRole("button", { name: "画像 2（選んでいます）" }));
+    await user.click(images().getByRole("button", { name: "画像 3（選んでいます）" }));
+    await user.click(images().getByRole("button", { name: "画像 4（選んでいます）" }));
+    await user.keyboard("1");
+    expect(
+      await screen.findByText(/^1 枚を「冬の試験公演（架空ホール）（.+）」に付けました$/),
+    ).toBeTruthy();
+    // 行の中の日程ではなく、まとまりが付いている
+    expect(
+      within(await screen.findByRole("list", { name: "画像 1 の出来事" })).getByRole("link", {
+        name: /^冬の試験公演（架空ホール）/,
+      }),
+    ).toBeTruthy();
+    expect(within(first).getByRole("group", { name: /の日程$/ })).toBeTruthy();
   });
 
   it("出来事の画面の「写真の候補」から、その出来事の候補で絞り込んだ紐付けの画面を開く", async () => {

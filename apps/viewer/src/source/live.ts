@@ -600,6 +600,13 @@ export class LiveSource implements ArchiveSource {
         subject_status: ParticipantStatus | null;
         status_event_id: string;
         cover_file_asset_id: string | null;
+        schedules: {
+          event: ApiLinkingEvent;
+          reasons: LinkingReason[];
+          days_after: number;
+          used_in_post: boolean;
+          best: boolean;
+        }[];
       }[];
       months_before: number;
     }>("GET", `/linking/posts/${encodeURIComponent(postId)}`);
@@ -631,6 +638,13 @@ export class LiveSource implements ArchiveSource {
         subjectStatus: c.subject_status,
         statusEventId: c.status_event_id,
         cover: c.cover_file_asset_id ? { fileAssetId: c.cover_file_asset_id } : null,
+        schedules: c.schedules.map((d) => ({
+          event: linkingEventOf(d.event),
+          reasons: d.reasons,
+          daysAfter: d.days_after,
+          usedInPost: d.used_in_post,
+          best: d.best,
+        })),
       })),
       monthsBefore: r.months_before,
     };

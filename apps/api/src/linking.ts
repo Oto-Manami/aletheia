@@ -13,6 +13,7 @@
 //   投稿にも画像にも出来事の紐付けが無く、「関係ない」と答えていないもの。記事に出来事が付いていれば、
 //   記事の画像はすべてその出来事のものとして扱い、対象にしない
 // - 候補は規則で並べる（AI は使わない。設計書 決定記録 0011）。手がかりは候補の横に出す
+// - 日程を持つまとまり（ツアーなど）は 1 行にまとめ、行の中で日程を選べるようにする（決定記録 0094）
 // - 「関係ない」「出来事を作った」は記録漏れの候補（coverage_candidates、種類 orphan_asset）に 1 枚 1 行で残す
 
 import type { Database } from "@aletheia/db/client";
@@ -197,11 +198,15 @@ interface EventRow extends LinkingEvent {
   /** 本人の出演の状態（日程は親の出来事のもの） */
   subject_status: string | null;
   status_event_id: string;
+  /** 日程を持つまとまり（ツアーなど）の日程 */
+  is_schedule: boolean;
+  /** 日程を持つまとまり（候補では 1 行にまとめ、日程を行の中で選ぶ。決定記録 0094） */
+  is_group: boolean;
 }
 
 /**
- * 候補になる出来事（日付が日まで分かるもの。本人が出ていない・中止のもの、日程を持つまとまり、
- * 公式発表・受賞を除く）
+ * 候補になる出来事（日付が日まで分かるもの。本人が出ていない・中止のもの、公式発表・受賞を除く）。
+ * 日程が期間に入るまとまりも、まとまりの日付の精度によらず入れる（候補で 1 行にまとめる。決定記録 0094）
  */
 async function candidateEvents(
   db: Database,
@@ -215,17 +220,30 @@ async function candidateEvents(
       select e.*,
         (e.parent_id is not null and e.kind <> 'episode' and exists (
           select 1 from public.events sp where sp.id = e.parent_id and sp.kind in (${parentKinds})
-        )) as is_schedule
+        )) as is_schedule,
+        (e.kind in (${parentKinds}) and exists (
+          select 1 from public.events ch where ch.parent_id = e.id and ch.kind <> 'episode'
+        )) as is_group
       from public.events e
-      where e.starts_on is not null
-        and e.date_precision in ('day', 'minute', 'second')
-        -- 写真を撮る場ではないもの（公式発表・受賞）は候補にしない
-        and e.kind not in (${sql.join(NOT_OCCASIONS.map((k) => sql`${k}`))})
-        and coalesce(e.ends_on, e.starts_on) >= ${from}::date
-        and e.starts_on <= ${to}::date
+      -- 写真を撮る場ではないもの（公式発表・受賞）は候補にしない
+      where e.kind not in (${sql.join(NOT_OCCASIONS.map((k) => sql`${k}`))})
+        and (
+          (e.starts_on is not null
+            and e.date_precision in ('day', 'minute', 'second')
+            and coalesce(e.ends_on, e.starts_on) >= ${from}::date
+            and e.starts_on <= ${to}::date)
+          or (e.kind in (${parentKinds}) and exists (
+            select 1 from public.events ch
+            where ch.parent_id = e.id and ch.kind <> 'episode' and ch.starts_on is not null
+              and ch.date_precision in ('day', 'minute', 'second')
+              and coalesce(ch.ends_on, ch.starts_on) >= ${from}::date
+              and ch.starts_on <= ${to}::date
+          ))
+        )
     )
     select ev.id, ev.title, ev.kind, ev.starts_on::text, ev.ends_on::text, ev.date_precision::text,
       ev.parent_id, pe.title as parent_title, ev.attributes ->> 'part' as part,
+      ev.is_schedule, ev.is_group,
       (select array_agg(x) from jsonb_array_elements_text(
         case when jsonb_typeof(ev.attributes -> 'aliases') = 'array' then ev.attributes -> 'aliases'
           else '[]'::jsonb end) x) as aliases,
@@ -258,11 +276,6 @@ async function candidateEvents(
       case when ev.is_schedule then ev.parent_id else ev.id end as status_event_id
     from ev
     left join public.events pe on pe.id = ev.parent_id
-    where not exists (
-      -- 日程を持つまとまりは、日程の方を候補にする
-      select 1 from public.events ch
-      where ch.parent_id = ev.id and ch.kind <> 'episode' and ev.kind in (${parentKinds})
-    )
   `.execute(db);
   return rows.filter(
     (e) => e.subject_status !== "not_appearing" && e.subject_status !== "cancelled",
@@ -339,6 +352,16 @@ export interface Reason {
   text: string;
 }
 
+/** まとまりの行の中の日程 */
+export interface ScheduleOption {
+  event: LinkingEvent;
+  reasons: Reason[];
+  days_after: number;
+  used_in_post: boolean;
+  /** 行の中で、いちばん当てはまりそうな日程（日程が 2 つ以上のとき） */
+  best: boolean;
+}
+
 export interface ScoredCandidate {
   event: LinkingEvent;
   score: number;
@@ -349,6 +372,8 @@ export interface ScoredCandidate {
   used_in_post: boolean;
   subject_status: string | null;
   status_event_id: string;
+  /** 日程を持つまとまりの行なら、期間に入る日程（日付の順）。ほかは空 */
+  schedules: ScheduleOption[];
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -394,7 +419,28 @@ interface ScoreInput {
   used: Set<string>;
 }
 
-/** 記事に対する、出来事ごとの点と手がかり（点の高い順） */
+const WEIGHT = { strong: 3, medium: 1.5, weak: 0 } as const;
+const STRENGTH_ORDER = { strong: 0, medium: 1, weak: 2 } as const;
+const dateScoreOf = (daysAfter: number) => (daysAfter < 0 ? 0.5 : 1 / (1 + daysAfter / 7));
+const scoreOf = (reasons: Reason[], used: boolean, dateScore: number) =>
+  reasons.reduce((s, r) => s + WEIGHT[r.strength], 0) + (used ? 0.5 : 0) + dateScore;
+const rounded = (n: number) => Math.round(n * 100) / 100;
+
+function refOf(e: EventRow): LinkingEvent {
+  return {
+    id: e.id,
+    title: e.title,
+    kind: e.kind,
+    starts_on: e.starts_on,
+    ends_on: e.ends_on,
+    date_precision: e.date_precision,
+    parent_id: e.parent_id,
+    parent_title: e.parent_title,
+    part: e.part,
+  };
+}
+
+/** 記事に対する、出来事ごとの点と手がかり（点の高い順）。日程を持つまとまりは 1 行にまとめる（決定記録 0094） */
 export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCandidate[] {
   const date = input.post.published_on;
   if (!date) return [];
@@ -412,10 +458,8 @@ export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCa
     linkedByEvent.set(l.event_id, [...(linkedByEvent.get(l.event_id) ?? []), l]);
   }
 
-  const scored: ScoredCandidate[] = [];
-  for (const e of events) {
-    const end = e.ends_on ?? e.starts_on;
-    if (!e.starts_on || !end || end < from || e.starts_on > to) continue;
+  /** 日付の近さを除く手がかり */
+  const reasonsOf = (e: EventRow): Reason[] => {
     const reasons: Reason[] = [];
     // 本文・ハッシュタグの名前（題名・別名・会場・作品）
     const nameHit = names(
@@ -459,10 +503,18 @@ export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCa
         text: `写っている人が出演者と重なる（${overlap} 人）`,
       });
     }
-    const used = input.used.has(e.id);
-    if (used) reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+    if (input.used.has(e.id)) {
+      reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+    }
+    return reasons;
+  };
+
+  /** 期間に入る出来事 1 つの点 */
+  const one = (e: EventRow): ScoredCandidate | null => {
+    const end = e.ends_on ?? e.starts_on;
+    if (!e.starts_on || !end || end < from || e.starts_on > to) return null;
+    const reasons = reasonsOf(e);
     const daysAfter = daysBetween(end, date);
-    const dateScore = daysAfter < 0 ? 0.5 : 1 / (1 + daysAfter / 7);
     if (daysAfter <= 1) {
       reasons.push({
         kind: "date",
@@ -470,35 +522,81 @@ export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCa
         text: daysAfter < 0 ? "投稿の翌日" : daysAfter === 0 ? "投稿と同じ日" : "投稿の前日",
       });
     }
-    const weight = { strong: 3, medium: 1.5, weak: 0 } as const;
-    const score =
-      reasons.reduce((s, r) => s + weight[r.strength], 0) + (used ? 0.5 : 0) + dateScore;
-    scored.push({
-      event: {
-        id: e.id,
-        title: e.title,
-        kind: e.kind,
-        starts_on: e.starts_on,
-        ends_on: e.ends_on,
-        date_precision: e.date_precision,
-        parent_id: e.parent_id,
-        parent_title: e.parent_title,
-        part: e.part,
-      },
-      score: Math.round(score * 100) / 100,
+    const used = input.used.has(e.id);
+    return {
+      event: refOf(e),
+      score: rounded(scoreOf(reasons, used, dateScoreOf(daysAfter))),
       strong: reasons.some((r) => r.strength === "strong"),
       days_after: daysAfter,
       reasons,
       used_in_post: used,
       subject_status: e.subject_status,
       status_event_id: e.status_event_id,
+      schedules: [],
+    };
+  };
+
+  const groups = new Map(events.filter((e) => e.is_group).map((e) => [e.id, e]));
+  const days = new Map<string, ScoredCandidate[]>();
+  const out: ScoredCandidate[] = [];
+  for (const e of events) {
+    if (e.is_group) continue;
+    const c = one(e);
+    if (!c) continue;
+    if (e.is_schedule && e.parent_id && groups.has(e.parent_id)) {
+      days.set(e.parent_id, [...(days.get(e.parent_id) ?? []), c]);
+    } else out.push(c);
+  }
+  // まとまりは、期間に入る日程があるときだけ 1 行にする。行の点と手がかりは、まとまりと日程のうち高いもの
+  for (const [id, g] of groups) {
+    const list = days.get(id);
+    if (!list?.length) continue;
+    const best = [...list].sort(byScore)[0] as ScoredCandidate;
+    const own = reasonsOf(g);
+    const usedOwn = input.used.has(g.id);
+    const seen = new Set<string>();
+    const reasons = [...own, ...list.flatMap((d) => d.reasons.filter((r) => r.kind !== "date"))]
+      .concat(best.reasons.filter((r) => r.kind === "date"))
+      .filter((r) => {
+        const key = `${r.kind}:${r.text}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => STRENGTH_ORDER[a.strength] - STRENGTH_ORDER[b.strength]);
+    out.push({
+      event: refOf(g),
+      score: rounded(Math.max(scoreOf(own, usedOwn, dateScoreOf(best.days_after)), best.score)),
+      strong: reasons.some((r) => r.strength === "strong"),
+      days_after: best.days_after,
+      reasons,
+      used_in_post: usedOwn || list.some((d) => d.used_in_post),
+      subject_status: g.subject_status,
+      status_event_id: g.status_event_id,
+      schedules: list
+        .sort(
+          (a, b) =>
+            (a.event.starts_on ?? "").localeCompare(b.event.starts_on ?? "") ||
+            a.event.id.localeCompare(b.event.id),
+        )
+        .map((d) => ({
+          event: d.event,
+          reasons: d.reasons,
+          days_after: d.days_after,
+          used_in_post: d.used_in_post,
+          best: list.length > 1 && d === best,
+        })),
     });
   }
-  return scored.sort(
-    (a, b) =>
-      b.score - a.score ||
-      (b.event.starts_on ?? "").localeCompare(a.event.starts_on ?? "") ||
-      a.event.id.localeCompare(b.event.id),
+  return out.sort(byScore);
+}
+
+/** 点の高い順。同じ点なら新しい出来事を先に */
+function byScore(a: ScoredCandidate, b: ScoredCandidate): number {
+  return (
+    b.score - a.score ||
+    (b.event.starts_on ?? "").localeCompare(a.event.starts_on ?? "") ||
+    a.event.id.localeCompare(b.event.id)
   );
 }
 
@@ -515,21 +613,22 @@ async function eventsById(db: Database, ids: string[]): Promise<LinkingEvent[]> 
 
 /**
  * 候補の出来事の代表の写真（衣装や会場を見比べるため）。その出来事に付いている画像（画像からでも、記事からでも）
- * から 1 枚。無ければ、日程のまとまりに付いている画像。本人が写っているもの、新しい投稿のものを先にする。
- * いま開いている記事の画像は使わない
+ * を先に、無ければ関わる出来事（まとまりの行なら日程、日程ならまとまり）に付いている画像から 1 枚。本人が
+ * 写っているもの、新しい投稿のものを先にする。いま開いている記事の画像は使わない
  */
 async function coverImages(
   db: Database,
-  events: { id: string; parent_id: string | null }[],
+  events: { id: string; related: string[] }[],
   subjectId: string,
   postId: string,
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  if (events.length === 0) return map;
+  const pairs = events.flatMap((e) => [e.id, ...e.related].map((r) => [e.id, r] as const));
+  if (pairs.length === 0) return map;
   const { rows } = await sql<{ event_id: string; file_asset_id: string }>`
     with cand as (
-      select * from unnest(${events.map((e) => e.id)}::uuid[], ${events.map((e) => e.parent_id ?? e.id)}::uuid[])
-        as c(event_id, parent_id)
+      select * from unnest(${pairs.map((p) => p[0])}::uuid[], ${pairs.map((p) => p[1])}::uuid[])
+        as c(event_id, related_id)
     )
     select distinct on (cand.event_id) cand.event_id, img.file_asset_id
     from cand
@@ -556,8 +655,7 @@ async function coverImages(
         on a.media_type = 'image'
         and ((l.from_type = 'asset' and a.id = l.from_id) or (l.from_type = 'post' and a.post_id = l.from_id))
       join public.posts p on p.id = a.post_id
-      where l.to_type = 'event' and l.review_state = 'accepted'
-        and l.to_id in (cand.event_id, cand.parent_id)
+      where l.to_type = 'event' and l.review_state = 'accepted' and l.to_id = cand.related_id
         and a.post_id <> ${postId}
     ) img on img.file_asset_id is not null
     order by cand.event_id, (img.to_id = cand.event_id) desc, img.with_subject desc,
@@ -713,6 +811,13 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
         thumbnails: list.slice(0, 4).map((i) => i.file_asset_id),
         best,
         top: candidates.slice(0, 5).map((c) => c.event),
+        // 上位の候補の出来事（まとまりの行なら、その日程も）。「候補の出来事」の絞り込みに使う
+        topIds: new Set(
+          candidates
+            .slice(0, 5)
+            .flatMap((c) => [c.event.id, c.event.parent_id, ...c.schedules.map((d) => d.event.id)])
+            .filter((x): x is string => !!x),
+        ),
         answered_at:
           list
             .map((i) => i.answered_at ?? "")
@@ -735,9 +840,9 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
         eventCounts.set(e.id, { event: e, count: (cur?.count ?? 0) + 1 });
       }
     }
-    // 出来事の画面から開いたときも同じ条件で絞る（まとまりを選んだら、その日程が候補の記事も出す）
-    const hasEvent = (r: (typeof rows)[number]) =>
-      r.top.some((e) => e.id === event_id || e.parent_id === event_id);
+    // 出来事の画面から開いたときも同じ条件で絞る（まとまりを選べば日程が候補の記事も、日程を選べばその日程を
+    // 含む行が候補の記事も出す）
+    const hasEvent = (r: (typeof rows)[number]) => !!event_id && r.topIds.has(event_id);
     const filtered = byKind
       .filter((r) => !event_id || hasEvent(r))
       .filter((r) => !strong || r.best?.strong);
@@ -838,7 +943,13 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
     for (const c2 of candidates.slice(CANDIDATE_LIMIT)) if (c2.used_in_post) shown.push(c2);
     const covers = await coverImages(
       db,
-      shown.map((c2) => ({ id: c2.event.id, parent_id: c2.event.parent_id })),
+      shown.map((c2) => ({
+        id: c2.event.id,
+        related: [
+          ...c2.schedules.map((d) => d.event.id),
+          ...(c2.event.parent_id ? [c2.event.parent_id] : []),
+        ],
+      })),
       subject.id,
       post.id,
     );

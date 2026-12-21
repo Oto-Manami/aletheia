@@ -854,19 +854,20 @@ export class DemoEvents {
     aliases: string[];
     subjectStatus: ParticipantStatus | null;
     statusEventId: string;
+    /** 日程を持つまとまり（候補では 1 行にまとめる。決定記録 0094） */
+    isGroup: boolean;
+    /** まとまりの日程 */
+    isSchedule: boolean;
   })[] {
+    const isGroup = (e: EventDetail) =>
+      SCHEDULE_PARENT_KINDS.includes(e.kind) &&
+      this.events.some((c) => c.parentId === e.id && c.kind !== "episode");
     return (
       this.events
-        .filter((e) => e.startsOn && e.datePrecision === "day")
+        // 日付が日まで分かる出来事と、日程を持つまとまり
+        .filter((e) => (e.startsOn && e.datePrecision === "day") || isGroup(e))
         // 写真を撮る場ではないもの（公式発表・受賞）は候補にしない
         .filter((e) => e.kind !== "announcement" && e.kind !== "recognition")
-        .filter(
-          (e) =>
-            !(
-              SCHEDULE_PARENT_KINDS.includes(e.kind) &&
-              this.events.some((c) => c.parentId === e.id && c.kind !== "episode")
-            ),
-        )
         .map((e) => {
           const statusOf = this.isSchedule(e)
             ? (this.events.find((x) => x.id === e.parentId) ?? e)
@@ -884,6 +885,8 @@ export class DemoEvents {
             aliases: e.aliases ?? [],
             subjectStatus: this.subjectStatus(statusOf),
             statusEventId: statusOf.id,
+            isGroup: isGroup(e),
+            isSchedule: this.isSchedule(e),
           };
         })
     );

@@ -509,6 +509,16 @@ export interface LinkingImage {
   decision: string | null;
 }
 
+/** まとまりの行の中の日程（決定記録 0094） */
+export interface LinkingSchedule {
+  event: LinkingEvent;
+  reasons: LinkingReason[];
+  daysAfter: number;
+  usedInPost: boolean;
+  /** 行の中で、いちばん当てはまりそうな日程（日程が 2 つ以上のとき） */
+  best: boolean;
+}
+
 export interface LinkingCandidate {
   event: LinkingEvent;
   score: number;
@@ -521,8 +531,10 @@ export interface LinkingCandidate {
   subjectStatus: ParticipantStatus | null;
   /** 本人の出演を付ける先（日程なら親の出来事） */
   statusEventId: string;
-  /** 代表の写真（その出来事か、日程のまとまりに付いている画像から 1 枚。衣装や会場を見比べるため） */
+  /** 代表の写真（その出来事か、関わる出来事に付いている画像から 1 枚。衣装や会場を見比べるため） */
   cover?: { fileAssetId: string; previewUrl?: string } | null;
+  /** 日程を持つまとまりの行なら、期間に入る日程（日付の順）。行を選ぶとまとまり全体、日程を選ぶとその日程に付く */
+  schedules?: LinkingSchedule[];
 }
 
 export interface LinkingCard {

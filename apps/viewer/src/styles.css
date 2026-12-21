@@ -6682,6 +6682,29 @@ button.participation {
 .linking-candidate.is-strong {
   border-color: var(--success-ink);
 }
+/* まとまりの行の中の日程（決定記録 0094） */
+.linking-schedules {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding-left: 52px;
+  font-size: 12px;
+}
+.linking-schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.linking-schedule.is-best {
+  border-color: var(--success-ink);
+}
+.linking-schedule-reason {
+  color: var(--success-ink);
+}
 /* 候補の出来事の代表の写真（衣装や会場を見比べる） */
 .linking-cover {
   flex: none;

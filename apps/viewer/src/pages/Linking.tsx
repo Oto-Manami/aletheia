@@ -4,6 +4,7 @@
 // - カードは、答えていない画像を選んだ状態で開く。候補の出来事を選ぶと選んだ画像に付く。混ざった記事は、
 //   画像を選び直して続けて付ける。押すたびに保存し、全部答えたら次の記事へ進む
 // - キー: 1〜8 で候補、0 で「関係ない」、A で答えていない画像を全部選ぶ
+// - 日程を持つまとまりは 1 行。行（数字キー）でまとまり全体、行の中の日程のボタンでその日程に付ける（決定記録 0094）
 // - 候補は規則で並べる（AI は使わない）。手がかりと代表の写真を候補の横に出す
 
 import { Check, Maximize2, Plus, Search, X } from "lucide-react";
@@ -63,6 +64,23 @@ export function linkingEventLabel(e: LinkingEvent): string {
   const date = eventDateLabel(e.startsOn, e.endsOn, e.datePrecision);
   const title = e.title ?? [e.parentTitle, e.part].filter(Boolean).join(" ");
   return `${title || "（題名なし）"}（${date}）`;
+}
+
+/** まとまりの行の中の日程の名前（日付と、まとまりの題名と重なる頭を除いた題名。部があれば部） */
+export function scheduleLabel(e: LinkingEvent): string {
+  const date = e.startsOn
+    ? `${Number(e.startsOn.slice(5, 7))}/${Number(e.startsOn.slice(8, 10))}`
+    : "";
+  let name = e.part ?? e.title ?? "";
+  if (!e.part && e.title && e.parentTitle) {
+    const a = [...e.title];
+    const b = [...e.parentTitle];
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    const rest = a.slice(n).join("").trim();
+    if (n >= 4 && rest) name = rest;
+  }
+  return [date, name].filter(Boolean).join(" ");
 }
 
 /** 出来事の画面（日程は、まとまりの画面で開く） */
@@ -717,6 +735,31 @@ export function LinkingCardPage() {
                     </span>
                   ))}
               </span>
+              {c.schedules && c.schedules.length > 0 && (
+                // まとまりの行: 行（数字キー）でまとまり全体、日程のボタンでその日程に付ける（決定記録 0094）
+                <span
+                  className="linking-schedules"
+                  role="group"
+                  aria-label={`「${linkingEventLabel(c.event)}」の日程`}
+                >
+                  <span className="quiet">日程</span>
+                  {c.schedules.map((d) => (
+                    <button
+                      key={d.event.id}
+                      type="button"
+                      className={`linking-schedule ${d.best ? "is-best" : ""}`}
+                      disabled={busy || chosen.length === 0}
+                      title={d.reasons.map((r) => r.text).join("、") || undefined}
+                      onClick={() => link(d.event)}
+                    >
+                      {scheduleLabel(d.event)}
+                      {d.best && d.reasons[0] && (
+                        <span className="linking-schedule-reason">{d.reasons[0].text}</span>
+                      )}
+                    </button>
+                  ))}
+                </span>
+              )}
               {c.usedInPost && c.subjectStatus !== "appeared" && (
                 <button
                   type="button"
