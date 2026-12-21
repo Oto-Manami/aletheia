@@ -1,0 +1,119 @@
+name: 外からの見張り
+
+# 閲覧サイトが使う API を、公開の住所から 15 分ごとに確かめ、止まった・戻ったを Discord に知らせる
+# （設計書 決定記録 0095。手順は ops/monitor/README.md）
+# 公開のリポジトリなので実行の記録は誰でも読める。住所と通知先はシークレットに置き、記録に出さない
+
+on:
+  schedule:
+    # GitHub のスケジュール実行は、混む毎時 0 分を避けても遅れることがある
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_notify:
+        description: 状態が変わらなくても、試しの知らせを Discord に送る
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: 公開の住所を確かめる
+    if: github.repository == 'Oto-Manami/aletheia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 設定を確かめる
+        id: config
+        env:
+          URL: ${{ secrets.MONITOR_URL }}
+          WEBHOOK: ${{ secrets.MONITOR_DISCORD_WEBHOOK }}
+        run: |
+          if [ -z "$URL" ]; then
+            echo "::notice::公開の住所（シークレット MONITOR_URL）がまだ無いため、確かめません"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$WEBHOOK" ]; then
+            echo "::notice::通知先（シークレット MONITOR_DISCORD_WEBHOOK）がまだ無いため、結果は実行の要約にだけ残します"
+            echo "notify=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "notify=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.ready == 'true'
+        with:
+          sparse-checkout: ops/monitor
+
+      # 前回の状態（いちばん新しいもの）を読む
+      - name: 前回の状態を読む
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .monitor
+          key: monitor-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: monitor-state-
+
+      - name: 確かめる
+        if: steps.config.outputs.ready == 'true'
+        env:
+          MONITOR_URL: ${{ secrets.MONITOR_URL }}
+          NOTIFY_ENABLED: ${{ steps.config.outputs.notify == 'true' && '1' || '0' }}
+          TEST_NOTIFY: ${{ inputs.test_notify == true && '1' || '0' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p .monitor
+          STATE_IN=.monitor/state.json STATE_OUT=.monitor/next.json MESSAGE_OUT=.monitor/message.txt \
+            bash ops/monitor/check.sh | tee .monitor/result.txt
+          {
+            echo "### 外からの見張り"
+            sed 's/^/- /' .monitor/result.txt
+            if [ -s .monitor/message.txt ]; then
+              echo "- 知らせる文:"
+              echo '```'
+              cat .monitor/message.txt
+              echo
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 知らせられなかったときは状態を残さない（次の回でもう一度知らせる）
+      - name: Discord に知らせる
+        if: steps.config.outputs.ready == 'true' && steps.config.outputs.notify == 'true'
+        env:
+          WEBHOOK: ${{ secrets.MONITOR_DISCORD_WEBHOOK }}
+        run: |
+          if [ ! -s .monitor/message.txt ]; then
+            echo "知らせることはありません"
+            exit 0
+          fi
+          code="$(jq -n --rawfile content .monitor/message.txt \
+            '{content: $content, allowed_mentions: {parse: []}}' |
+            curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+              -H 'Content-Type: application/json' -X POST --data @- "$WEBHOOK")" || code="接続の失敗"
+          case "$code" in
+            2??) echo "知らせました" ;;
+            *)
+              echo "::error::Discord に知らせられませんでした（${code}）。ウェブフックが正しいか確かめてください"
+              exit 1
+              ;;
+          esac
+
+      - name: 今回の状態を残す
+        if: steps.config.outputs.ready == 'true'
+        run: mv .monitor/next.json .monitor/state.json && rm -f .monitor/message.txt .monitor/result.txt
+
+      - name: 状態を保存する
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .monitor
+          key: monitor-state-${{ github.run_id }}-${{ github.run_attempt }}
