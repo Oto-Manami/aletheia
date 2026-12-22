@@ -218,6 +218,20 @@ export interface PostTitleHit {
   date: string | null;
 }
 
+/** 画像を渡して探したときの、見た目が似た保存済みの画像（Issue #226） */
+export interface ImageLookupMatch {
+  assetId: string;
+  /** 違うビットの数（0 が同じ見た目。似た画像の判定と同じく 10 まで） */
+  distance: number;
+  postId: string | null;
+  postTitle: string | null;
+  channelName: string | null;
+  publishedAt: string | null;
+  publishedDate: string | null;
+  /** 画像か投稿が紐付いている出来事 */
+  events: { id: string; title: string; parentTitle: string | null; startsOn: string | null }[];
+}
+
 export interface AssetView {
   id: string;
   position: number | null;
@@ -1402,6 +1416,11 @@ export interface ArchiveSource {
   search(query: string): Promise<SearchHit[]>;
   /** 投稿の題名（SNS ならアカウント名を含む）で探す。新しい順に上限 50 件（Issue #66） */
   searchPostTitles(query: string): Promise<PostTitleHit[]>;
+  /**
+   * 画像を渡して、見た目が似た保存済みの画像を探す（近い順。渡した画像は保存しない。Issue #226）。
+   * 見た目のハッシュは API が計算するので、デモ版には無い
+   */
+  lookupImage?(image: Blob): Promise<ImageLookupMatch[]>;
   getPost(id: string): Promise<PostView>;
   /**
    * 要らない素材（画像・動画など）を外す。素材と、その紐付け・文字を消し、原本は却下の場所へ移す（消さない）。
