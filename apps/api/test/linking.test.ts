@@ -491,7 +491,7 @@ describe("候補の点の付け方", () => {
     ]);
     expect(tour?.used_in_post).toBe(true);
     // 行の日付の手がかりは、印の付いた日程のもの（d2 の「投稿の前日」は日程のボタンに出す）
-    expect(tour?.reasons.map((r) => r.text)).toEqual(["この記事でもう付けた"]);
+    expect(tour?.reasons.map((r) => r.text)).toEqual(["この投稿でもう付けた"]);
     expect(tour?.schedules[1]?.reasons.map((r) => r.text)).toEqual(["投稿の前日"]);
     expect(tour?.status_event_id).toBe("tour");
   });

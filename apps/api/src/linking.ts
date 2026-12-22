@@ -504,7 +504,7 @@ export function scoreCandidates(input: ScoreInput, events: EventRow[]): ScoredCa
       });
     }
     if (input.used.has(e.id)) {
-      reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+      reasons.push({ kind: "used", strength: "medium", text: "この投稿でもう付けた" });
     }
     return reasons;
   };

@@ -8,7 +8,7 @@
 // - 候補は規則で並べる（AI は使わない）。手がかりと代表の写真を候補の横に出す
 
 import { Check, Maximize2, Plus, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -19,6 +19,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router";
+import { BackLink } from "../components/BackLink.tsx";
 import { QuickEvent } from "../components/EventLinks.tsx";
 import { type GalleryImage, ImageViewer, useImage } from "../components/MaterialGallery.tsx";
 import { useApp } from "../context.tsx";
@@ -55,8 +56,23 @@ const SORTS: { sort: LinkingSort; label: string }[] = [
 /** 押して選べる候補の数（キーの 1〜8） */
 const KEYED = 8;
 
+/** 直近の操作（この画面を開いている間だけ覚える。戻せる） */
+interface LinkingHistoryEntry {
+  id: number;
+  /** 何をしたか（「記事」の 2 枚を「出来事」に付けた、など） */
+  label: string;
+  /** 戻す（逆の操作をする） */
+  undo: () => Promise<void>;
+}
+
+/** 直近の操作を覚える数 */
+const HISTORY_LIMIT = 10;
+
 interface LinkingOutlet extends LayoutOutlet {
   listIds: string[] | null;
+  history: LinkingHistoryEntry[];
+  record: (label: string, undo: () => Promise<void>) => void;
+  forget: (id: number) => void;
 }
 
 /** 出来事の名前と日付（題名の無い日程は、まとまりの題名と部） */
@@ -95,6 +111,18 @@ export function LinkingPage() {
   const layout = useLayout();
   const [params, setParams] = useSearchParams();
   const detail = useMatch("/linking/:postId");
+  // 直近の操作（記事を移っても残す。画面を閉じたら消える）
+  const [history, setHistory] = useState<LinkingHistoryEntry[]>([]);
+  const historyId = useRef(0);
+  const record = useCallback((label: string, undo: () => Promise<void>) => {
+    historyId.current += 1;
+    const entry = { id: historyId.current, label, undo };
+    setHistory((cur) => [entry, ...cur].slice(0, HISTORY_LIMIT));
+  }, []);
+  const forget = useCallback(
+    (id: number) => setHistory((cur) => cur.filter((e) => e.id !== id)),
+    [],
+  );
   const tab: LinkingTab = params.get("tab") === "done" ? "done" : "todo";
   const target: LinkingTarget =
     TARGETS.find((t) => t.target === params.get("target"))?.target ?? "all";
@@ -157,12 +185,12 @@ export function LinkingPage() {
   const kindOptions = data?.kinds ?? [];
   return (
     <div className={`split ${detail ? "has-detail" : ""}`}>
-      <section className="split-list" aria-label="記事の一覧">
+      <section className="split-list" aria-label="投稿の一覧">
         <div className="page-head">
           <h1 className="page-title">紐付け</h1>
           <p className="page-sub">
             出来事の付いていない、本人の投稿の画像と本人が写っている画像
-            {data && ` — ${data.total} 件の記事`}
+            {data && ` — ${data.total} 件の投稿`}
           </p>
         </div>
         <div className="tabs" role="tablist" aria-label="状態">
@@ -241,7 +269,7 @@ export function LinkingPage() {
               checked={strong}
               onChange={(e) => choose({ strong: e.target.checked })}
             />
-            強い手がかりがある記事だけ
+            強い手がかりがある投稿だけ
           </label>
         </div>
         {list.status === "loading" && <p className="quiet">読み込んでいます</p>}
@@ -254,12 +282,13 @@ export function LinkingPage() {
           <p className="empty">
             {tab === "todo"
               ? "出来事の付いていない画像はありません。"
-              : "答えた記事はまだありません。"}
+              : "答えた投稿はまだありません。"}
           </p>
         )}
         {data && data.total > data.items.length && (
           <p className="quiet intake-cap">
-            {data.items.length} 件まで出しています。絞り込むと、ほかの記事も見られます。
+            全 {data.total} 件のうち {data.items.length}{" "}
+            件を出しています。絞り込むと、ほかの投稿も見られます。
           </p>
         )}
         {data && data.items.length > 0 && (
@@ -297,19 +326,22 @@ export function LinkingPage() {
           </ol>
         )}
       </section>
-      <section key={detail?.params.postId ?? ""} className="split-detail" aria-label="記事の画像">
+      <section key={detail?.params.postId ?? ""} className="split-detail" aria-label="投稿の画像">
         {detail ? (
           <Outlet
             context={
               {
                 ...layout,
                 listIds: data ? data.items.map((i) => i.postId) : null,
+                history,
+                record,
+                forget,
               } satisfies LinkingOutlet
             }
           />
         ) : (
           <p className="empty linking-empty">
-            左の一覧から記事を選ぶと、画像と出来事の候補が出ます。
+            左の一覧から投稿を選ぶと、画像と出来事の候補が出ます。
           </p>
         )}
       </section>
@@ -550,9 +582,16 @@ export function LinkingCardPage() {
     );
   }, [outlet.listIds, postId, navigate, params]);
 
-  /** 書き込んで、カードと一覧を読み直す。全部答えたら次の記事へ */
+  /**
+   * 書き込んで、カードと一覧を読み直す。全部答えたら次の記事へ。戻し方（undo）があれば、直近の操作に覚える
+   */
   const run = useCallback(
-    (label: string, write: () => Promise<void>, remaining?: number) => {
+    (
+      label: string,
+      write: () => Promise<void>,
+      remaining?: number,
+      undo?: { label: string; run: () => Promise<void> },
+    ) => {
       setBusy(true);
       setError(null);
       void write()
@@ -561,6 +600,7 @@ export function LinkingCardPage() {
           setSelected(null);
           setVersion((v) => v + 1);
           outlet.changed();
+          if (undo) outlet.record(undo.label, undo.run);
           if (remaining === 0) nextPost();
         })
         .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
@@ -570,18 +610,27 @@ export function LinkingCardPage() {
   );
 
   const remainingAfter = (ids: string[]) => open.filter((i) => !ids.includes(i.assetId)).length;
+  /** 直近の操作に出す記事の名前 */
+  const postName = `「${card.status === "ready" ? (card.data.post.title ?? "（題名なし）") : ""}」`;
   const link = useCallback(
     (event: LinkingEvent | { id: string; title: string }, created = false) => {
       if (chosen.length === 0 || !source.linkImages) return setError("画像を選んでください");
       const label = "kind" in event ? linkingEventLabel(event) : event.title;
+      const ids = [...chosen];
       run(
-        `${chosen.length} 枚を「${label}」に付けました`,
-        () => source.linkImages!(chosen, event.id, created),
-        remainingAfter(chosen),
+        `${ids.length} 枚を「${label}」に付けました`,
+        () => source.linkImages!(ids, event.id, created),
+        remainingAfter(ids),
+        {
+          label: `${postName}の ${ids.length} 枚を「${label}」に付けた${created ? "（作った出来事は残ります）" : ""}`,
+          run: async () => {
+            for (const id of ids) await source.unlinkImage!(id, event.id);
+          },
+        },
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chosen, source, run, open],
+    [chosen, source, run, open, postName],
   );
   const unrelated = useCallback(() => {
     const ids = chosen.filter((id) => open.some((i) => i.assetId === id));
@@ -592,9 +641,32 @@ export function LinkingCardPage() {
       `${ids.length} 枚を「関係ない」にしました`,
       () => source.markUnrelated!(ids),
       remainingAfter(ids),
+      {
+        label: `${postName}の ${ids.length} 枚を「関係ない」にした`,
+        run: async () => {
+          for (const id of ids) await source.undoUnrelated!(id);
+        },
+      },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosen, open, source, run]);
+  }, [chosen, open, source, run, postName]);
+
+  /** 直近の操作を戻す */
+  const undoEntry = (entry: LinkingHistoryEntry) => {
+    setBusy(true);
+    setError(null);
+    void entry
+      .undo()
+      .then(() => {
+        outlet.forget(entry.id);
+        setNotice(`戻しました: ${entry.label}`);
+        setSelected(null);
+        setVersion((v) => v + 1);
+        outlet.changed();
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  };
 
   // キー: 1〜8 で候補、0 で関係ない、A で答えていない画像を全部選ぶ
   useEffect(() => {
@@ -654,7 +726,10 @@ export function LinkingCardPage() {
     : null;
 
   return (
-    <article className="panel panel-pad linking-card" aria-label={data.post.title ?? "記事"}>
+    <article className="panel panel-pad linking-card" aria-label={data.post.title ?? "投稿"}>
+      <BackLink list to={{ pathname: "/linking", search: params.toString() }}>
+        一覧に戻る
+      </BackLink>
       <header className="linking-head">
         <h2>
           <Link to={`/posts/${data.post.id}`}>{data.post.title ?? "（題名なし）"}</Link>
@@ -680,13 +755,25 @@ export function LinkingCardPage() {
             onOpen={() => setOpened(i)}
             busy={busy}
             onUnlink={(e) =>
-              run(`画像 ${i + 1} から「${linkingEventLabel(e)}」を外しました`, () =>
-                source.unlinkImage!(image.assetId, e.id),
+              run(
+                `画像 ${i + 1} から「${linkingEventLabel(e)}」を外しました`,
+                () => source.unlinkImage!(image.assetId, e.id),
+                undefined,
+                {
+                  label: `${postName}の画像 ${i + 1} から「${linkingEventLabel(e)}」を外した`,
+                  run: () => source.linkImages!([image.assetId], e.id, false),
+                },
               )
             }
             onUndo={() =>
-              run(`画像 ${i + 1} の「関係ない」を取り消しました`, () =>
-                source.undoUnrelated!(image.assetId),
+              run(
+                `画像 ${i + 1} の「関係ない」を取り消しました`,
+                () => source.undoUnrelated!(image.assetId),
+                undefined,
+                {
+                  label: `${postName}の画像 ${i + 1} の「関係ない」を取り消した`,
+                  run: () => source.markUnrelated!([image.assetId]),
+                },
               )
             }
           />
@@ -826,6 +913,25 @@ export function LinkingCardPage() {
         <p className="error" role="alert">
           {error}
         </p>
+      )}
+      {outlet.history.length > 0 && (
+        // 押し間違いをすぐ戻せるように（振り分けの「直近に言及なしにしたもの」と同じ考え方）
+        <details className="linking-recent">
+          <summary>
+            直近の操作を戻す（{outlet.history.length} 件。この画面を開いている間、{HISTORY_LIMIT}{" "}
+            件まで）
+          </summary>
+          <ul aria-label="直近の操作">
+            {outlet.history.map((entry) => (
+              <li key={entry.id}>
+                <span>{entry.label}</span>
+                <button type="button" disabled={busy} onClick={() => undoEntry(entry)}>
+                  戻す
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {cover && (
         <ImageViewer images={[cover]} index={0} onMove={() => {}} onClose={() => setCover(null)} />
