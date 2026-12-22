@@ -33,6 +33,7 @@
 // | GET/POST | /events・/entities        | 出来事と作品・相手を作る・直す（events.ts） |
 // | GET/POST | /songs                    | 楽曲リスト（songs.ts） |
 // | GET      | /dashboard                | ダッシュボード（dashboard.ts） |
+// | GET      | /search/names             | 名前で探す（出来事・作品・人物・楽曲。search-names.ts。Issue #220） |
 // | GET      | /works・/works/:id         | 作品の一覧と作品の画面（works.ts） |
 // | POST     | /works/:id/regular         | 作品のレギュラーの印（works.ts。決定記録 0071） |
 // | POST     | /works/:id/episodes        | 作品の回・号をまとめて作る（works.ts。決定記録 0072） |
@@ -42,7 +43,6 @@
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
-// | GET      | /search/names             | 名前で探す（出来事・作品・人物・楽曲。search-names.ts。Issue #220） |
 
 import type { Database } from "@aletheia/db/client";
 import {
@@ -355,10 +355,10 @@ export function createApp(
   registerWorkRoutes(app, db);
   registerPostEditRoutes(app, db);
   registerPeopleRoutes(app, db);
+  registerSearchNameRoutes(app, db);
   registerParticipationRoutes(app, db);
   registerWorkGroupingRoutes(app, db);
   registerSongRoutes(app, db);
-  registerSearchNameRoutes(app, db);
   registerAssetRoutes(app, db, files, options.thumbnailFiles, options.thumbnailCache);
 
   /** 承認済みの投稿のファイルの保存をやり直す（承認の後に保存できなかったもの。仮置きの場所に残っていれば移す） */
