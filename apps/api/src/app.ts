@@ -42,6 +42,7 @@
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
+// | GET      | /search/names             | 名前で探す（出来事・作品・人物・楽曲。search-names.ts。Issue #220） |
 
 import type { Database } from "@aletheia/db/client";
 import {
@@ -86,6 +87,7 @@ import {
 } from "./auth.ts";
 import { registerArticleRoutes } from "./articles.ts";
 import { registerAssetRoutes, removeSeparateThumbnails } from "./assets.ts";
+import { registerSearchNameRoutes } from "./search-names.ts";
 import { serial } from "./serial.ts";
 import { matchSender, matchUrl } from "./urls.ts";
 import { registerEventRoutes, userIdOf } from "./events.ts";
@@ -356,6 +358,7 @@ export function createApp(
   registerParticipationRoutes(app, db);
   registerWorkGroupingRoutes(app, db);
   registerSongRoutes(app, db);
+  registerSearchNameRoutes(app, db);
   registerAssetRoutes(app, db, files, options.thumbnailFiles, options.thumbnailCache);
 
   /** 承認済みの投稿のファイルの保存をやり直す（承認の後に保存できなかったもの。仮置きの場所に残っていれば移す） */

@@ -68,11 +68,13 @@ import {
   type InviteView,
   type MemberView,
   type PostTitleHit,
+  type NameHits,
   type PostEdit,
   type PostView,
   type RefLabel,
   type Role,
   type SearchHit,
+  type TextSearchOptions,
   type SetlistItem,
   type SongDetail,
   type SongImportResult,
@@ -1737,47 +1739,96 @@ export class LiveSource implements ArchiveSource {
     return rows.map((r) => ({ id: r.id, type: "entity" as const, label: r.canonical_name }));
   }
 
-  async search(query: string): Promise<SearchHit[]> {
+  async search(
+    query: string,
+    options: TextSearchOptions = {},
+    page: { offset: number; limit: number } = { offset: 0, limit: 50 },
+  ): Promise<{ items: SearchHit[]; total: number }> {
     const q = query.trim();
-    if (!q) return [];
-    const hits = rowsOf<{ asset_id: string; text_type: string; snippet: string }>(
-      await this.supabase.rpc("search_texts", { query: q, max_rows: 50 }),
-    );
-    if (hits.length === 0) return [];
-    const assets = rowsOf<{
-      id: string;
+    if (!q) return { items: [], total: 0 };
+    // 絞り込み・並べ方・続きは、呼び出した人の権限で動く関数で行う（Issue #220）
+    const rows = rowsOf<{
+      asset_id: string;
+      text_type: string;
+      snippet: string;
       post_id: string | null;
-      posts: {
-        title: string | null;
-        /** 題名が無ければ「書いた人 日時」（public.display_title） */
-        display_title?: string | null;
-        published_at: string | null;
-        published_date: string | null;
-        channels: { name: string } | null;
-      } | null;
+      post_title: string | null;
+      channel_name: string | null;
+      channel_kind: string | null;
+      published_at: string | null;
+      published_date: string | null;
+      published_date_precision: string | null;
+      total: number | string;
     }>(
-      await this.supabase
-        .from("assets")
-        .select(
-          "id, post_id, posts(title, display_title, published_at, published_date, channels(name))",
-        )
-        .in(
-          "id",
-          hits.map((h) => h.asset_id),
-        ),
+      await this.supabase.rpc("search_post_texts", {
+        query: q,
+        author_id: options.authorId ?? null,
+        channel_kind: options.channelKind ?? null,
+        date_from: options.from ?? null,
+        date_to: options.to ?? null,
+        sort: options.sort ?? "score",
+        max_rows: page.limit,
+        skip_rows: page.offset,
+      }),
     );
-    return hits.map((h) => {
-      const a = assets.find((x) => x.id === h.asset_id);
-      return {
-        assetId: h.asset_id,
-        postId: a?.post_id ?? null,
-        postTitle: a?.posts?.display_title ?? a?.posts?.title ?? null,
-        channelName: a?.posts?.channels?.name ?? "",
-        date: a?.posts?.published_at ?? a?.posts?.published_date ?? null,
-        textType: h.text_type,
-        snippetHtml: h.snippet,
+    return {
+      // 続きが無いところを読んだときは行が無いので、読んだところまでを全部とする
+      total: rows.length > 0 ? Number(rows[0]!.total) : page.offset,
+      items: rows.map((r) => ({
+        assetId: r.asset_id,
+        postId: r.post_id,
+        postTitle: r.post_title,
+        channelName: r.channel_name ?? "",
+        channelKind: r.channel_kind,
+        date: r.published_at ?? r.published_date,
+        datePrecision: r.published_at ? null : r.published_date_precision,
+        textType: r.text_type,
+        snippetHtml: r.snippet,
+      })),
+    };
+  }
+
+  async searchNames(query: string): Promise<NameHits> {
+    const q = query.trim();
+    const empty = { items: [], total: 0 };
+    if (!q) return { events: empty, people: empty, works: empty, songs: empty };
+    type Entity = { id: string; name: string };
+    const r = await this.api<{
+      events: {
+        items: {
+          id: string;
+          title: string;
+          parent_title: string | null;
+          starts_on: string | null;
+          ends_on: string | null;
+          date_precision: string | null;
+        }[];
+        total: number;
       };
+      people: { items: Entity[]; total: number };
+      works: { items: Entity[]; total: number };
+      songs: { items: Entity[]; total: number };
+    }>("GET", `/search/names?${new URLSearchParams({ q })}`);
+    const refs = (g: { items: Entity[]; total: number }) => ({
+      total: g.total,
+      items: g.items.map((e) => ({ id: e.id, type: "entity" as const, label: e.name })),
     });
+    return {
+      events: {
+        total: r.events.total,
+        items: r.events.items.map((e) => ({
+          id: e.id,
+          title: e.title,
+          parentTitle: e.parent_title,
+          startsOn: e.starts_on,
+          endsOn: e.ends_on,
+          datePrecision: e.date_precision,
+        })),
+      },
+      people: refs(r.people),
+      works: refs(r.works),
+      songs: refs(r.songs),
+    };
   }
 
   async searchPostTitles(query: string): Promise<PostTitleHit[]> {

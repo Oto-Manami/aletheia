@@ -204,10 +204,48 @@ export interface SearchHit {
   postId: string | null;
   postTitle: string | null;
   channelName: string;
+  /** 情報源の種類（blog など） */
+  channelKind?: string | null;
   date: string | null;
+  /** 日付だけのときの精度（年だけ・月まで） */
+  datePrecision?: string | null;
   textType: string;
   /** 一致した部分を <span class="keyword"> で囲んだ HTML（データベースが作る） */
   snippetHtml: string;
+}
+
+/** 本文などの検索の並べ方（Issue #220）。既定は当てはまる順 */
+export type TextSearchSort = "score" | "newest" | "oldest";
+
+/** 本文などの検索の絞り込み（Issue #220） */
+export interface TextSearchOptions {
+  /** 書いた人（投稿から人物への author の紐付け） */
+  authorId?: string;
+  /** 情報源の種類（blog など） */
+  channelKind?: string;
+  /** 投稿の日付（JST）の範囲。両端を含む（YYYY-MM-DD） */
+  from?: string;
+  to?: string;
+  sort?: TextSearchSort;
+}
+
+/** 名前が当てはまる出来事 */
+export interface EventNameHit {
+  id: string;
+  title: string;
+  /** まとまりの題名（日程のとき） */
+  parentTitle: string | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  datePrecision: string | null;
+}
+
+/** 名前が当てはまるもの（検索の画面の上に出す。種類ごとに数件と、全部の数。Issue #220） */
+export interface NameHits {
+  events: { items: EventNameHit[]; total: number };
+  people: { items: RefLabel[]; total: number };
+  works: { items: RefLabel[]; total: number };
+  songs: { items: RefLabel[]; total: number };
 }
 
 /** 題名が当てはまる投稿 */
@@ -1399,7 +1437,17 @@ export interface ArchiveSource {
   findRefs(query: string): Promise<RefLabel[]>;
   /** 登場する人・写っている人のタグ付けの候補（entities.attributes.tag_candidate） */
   listTagCandidates(): Promise<RefLabel[]>;
-  search(query: string): Promise<SearchHit[]>;
+  /**
+   * 本文・キャプション・誌面の文字・書き起こしを探す。書いた人・情報源の種類・期間で絞り、並べ方を選び、
+   * offset から limit 件を読む。total は条件に合う全部の件数（Issue #220）
+   */
+  search(
+    query: string,
+    options?: TextSearchOptions,
+    page?: { offset: number; limit: number },
+  ): Promise<{ items: SearchHit[]; total: number }>;
+  /** 名前・別名で探す（出来事・作品・人物・楽曲。Issue #220） */
+  searchNames(query: string): Promise<NameHits>;
   /** 投稿の題名（SNS ならアカウント名を含む）で探す。新しい順に上限 50 件（Issue #66） */
   searchPostTitles(query: string): Promise<PostTitleHit[]>;
   getPost(id: string): Promise<PostView>;

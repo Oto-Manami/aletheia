@@ -242,6 +242,9 @@ describe("公開用ロール", () => {
       await seed(c);
       await actAs(c, "aletheia_public_export");
       expect(await expectError(c, "select * from public.search_texts('お菓子')")).toBe("42501");
+      expect(await expectError(c, "select * from public.search_post_texts('お菓子')")).toBe(
+        "42501",
+      );
       expect(await expectError(c, "select * from app.user_profiles")).toBe("42501");
     }));
 });
