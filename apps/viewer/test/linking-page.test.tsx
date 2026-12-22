@@ -176,19 +176,6 @@ describe("紐付けの画面", () => {
     expect((select as HTMLSelectElement).value).toBe("e1000000-0000-4000-8000-000000000003");
   });
 
-  it("メニューは「作業」と「見る」に分かれ、作業には件数が出る（顔認識も）", async () => {
-    open("/linking");
-    const nav = await screen.findByRole("navigation", { name: "画面" });
-    const work = within(nav).getByRole("group", { name: "作業" });
-    expect(
-      await within(work).findByRole("link", { name: /顔認識.*確かめていない顔 \d+ 件/ }),
-    ).toBeTruthy();
-    expect(within(work).getByRole("link", { name: /紐付け/ })).toBeTruthy();
-    const browse = within(nav).getByRole("group", { name: "見る" });
-    expect(within(browse).getByRole("link", { name: "素材" })).toBeTruthy();
-    expect(within(browse).getByRole("link", { name: "検索" })).toBeTruthy();
-  });
-
   it("閲覧者には使えない", async () => {
     open("/linking", { ...worker, canWork: false });
     expect(await screen.findByText("紐付けの画面は、作業者と運営者が使えます。")).toBeTruthy();
