@@ -185,12 +185,12 @@ export function LinkingPage() {
   const kindOptions = data?.kinds ?? [];
   return (
     <div className={`split ${detail ? "has-detail" : ""}`}>
-      <section className="split-list" aria-label="記事の一覧">
+      <section className="split-list" aria-label="投稿の一覧">
         <div className="page-head">
           <h1 className="page-title">紐付け</h1>
           <p className="page-sub">
             出来事の付いていない、本人の投稿の画像と本人が写っている画像
-            {data && ` — ${data.total} 件の記事`}
+            {data && ` — ${data.total} 件の投稿`}
           </p>
         </div>
         <div className="tabs" role="tablist" aria-label="状態">
@@ -269,7 +269,7 @@ export function LinkingPage() {
               checked={strong}
               onChange={(e) => choose({ strong: e.target.checked })}
             />
-            強い手がかりがある記事だけ
+            強い手がかりがある投稿だけ
           </label>
         </div>
         {list.status === "loading" && <p className="quiet">読み込んでいます</p>}
@@ -282,13 +282,13 @@ export function LinkingPage() {
           <p className="empty">
             {tab === "todo"
               ? "出来事の付いていない画像はありません。"
-              : "答えた記事はまだありません。"}
+              : "答えた投稿はまだありません。"}
           </p>
         )}
         {data && data.total > data.items.length && (
           <p className="quiet intake-cap">
             全 {data.total} 件のうち {data.items.length}{" "}
-            件を出しています。絞り込むと、ほかの記事も見られます。
+            件を出しています。絞り込むと、ほかの投稿も見られます。
           </p>
         )}
         {data && data.items.length > 0 && (
@@ -326,7 +326,7 @@ export function LinkingPage() {
           </ol>
         )}
       </section>
-      <section key={detail?.params.postId ?? ""} className="split-detail" aria-label="記事の画像">
+      <section key={detail?.params.postId ?? ""} className="split-detail" aria-label="投稿の画像">
         {detail ? (
           <Outlet
             context={
@@ -341,7 +341,7 @@ export function LinkingPage() {
           />
         ) : (
           <p className="empty linking-empty">
-            左の一覧から記事を選ぶと、画像と出来事の候補が出ます。
+            左の一覧から投稿を選ぶと、画像と出来事の候補が出ます。
           </p>
         )}
       </section>
@@ -726,7 +726,7 @@ export function LinkingCardPage() {
     : null;
 
   return (
-    <article className="panel panel-pad linking-card" aria-label={data.post.title ?? "記事"}>
+    <article className="panel panel-pad linking-card" aria-label={data.post.title ?? "投稿"}>
       <BackLink list to={{ pathname: "/linking", search: params.toString() }}>
         一覧に戻る
       </BackLink>

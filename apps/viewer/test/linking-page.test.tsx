@@ -38,7 +38,7 @@ describe("紐付けの画面", () => {
     expect(
       await screen.findByRole("link", { name: /紐付け.*出来事の付いていない画像 7 枚/ }),
     ).toBeTruthy();
-    const list = await screen.findByRole("region", { name: "記事の一覧" });
+    const list = await screen.findByRole("region", { name: "投稿の一覧" });
     expect(await within(list).findByText("冬の公演、ありがとうございました")).toBeTruthy();
     expect(within(list).getByText("今日のごはん")).toBeTruthy();
     expect(within(list).getByRole("tab", { name: "まだ 3" })).toBeTruthy();
@@ -120,7 +120,7 @@ describe("紐付けの画面", () => {
       ),
     );
     await router.navigate("/linking/d0920000-0000-4000-8000-000000000003?tab=done");
-    const list = await screen.findByRole("region", { name: "記事の一覧" });
+    const list = await screen.findByRole("region", { name: "投稿の一覧" });
     expect(await within(list).findByRole("tab", { name: "済み 1" })).toBeTruthy();
     await user.click(
       await screen.findByRole("button", { name: "画像 1 の「関係ない」を取り消す" }),
@@ -168,7 +168,7 @@ describe("紐付けの画面", () => {
     await waitFor(() =>
       expect(router.state.location.search).toBe("?event=e1000000-0000-4000-8000-000000000003"),
     );
-    const list = await screen.findByRole("region", { name: "記事の一覧" });
+    const list = await screen.findByRole("region", { name: "投稿の一覧" });
     // まとまり（冬の試験公演）を選ぶと、日程が候補の記事が出る
     expect(await within(list).findByText("冬の公演、ありがとうございました")).toBeTruthy();
     expect(within(list).queryByText("今日のごはん")).toBeNull();

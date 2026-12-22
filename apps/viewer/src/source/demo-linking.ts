@@ -167,7 +167,7 @@ export class DemoLinking {
           reasons.push({ kind: "title_part", strength: "medium", text: `本文に「${part}」` });
       }
       if (used.has(e.id)) {
-        reasons.push({ kind: "used", strength: "medium", text: "この記事でもう付けた" });
+        reasons.push({ kind: "used", strength: "medium", text: "この投稿でもう付けた" });
       }
       return reasons;
     };
