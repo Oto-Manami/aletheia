@@ -6819,3 +6819,95 @@ button.participation {
   font-size: 13px;
   color: var(--success-ink);
 }
+
+/*
+ * キーで操作する（承認・振り分け。#223）
+ * キーの一覧は、画面の右下に重ねて出す（下の操作を隠さないよう、小さく）
+ */
+.shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.shortcut-hint:hover {
+  color: var(--ink);
+}
+.triage-list + .shortcut-hint,
+.shortcut-hint + .triage-list {
+  margin-top: 8px;
+}
+.shortcut-hint kbd,
+.shortcut-help kbd,
+.check-buttons kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.shortcut-help {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 0.14);
+}
+.shortcut-help-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.shortcut-help-head .icon-button {
+  margin: 0 -4px 0 auto;
+}
+.shortcut-help dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.shortcut-help-row {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+.shortcut-help dt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.shortcut-help dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.shortcut-help > .quiet {
+  margin-top: 10px;
+  font-size: 12px;
+}
+/* J・K で選んでいる記事 */
+.triage-card.is-current {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
