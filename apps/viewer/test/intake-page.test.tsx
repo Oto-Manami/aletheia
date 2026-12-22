@@ -725,14 +725,16 @@ describe("その場で作る出来事に本人の出演を付ける（決定記�
   });
 });
 
-describe("確認なしの下書きをまとめて承認（決定記録 0081）", () => {
+describe("そのまま承認できる下書きをまとめて承認（決定記録 0081）", () => {
   it("運営者は題名を見て、外したもの以外をまとめて承認できる", async () => {
     const user = userEvent.setup();
     const { source } = open("/intake");
     await user.click(
-      await screen.findByRole("button", { name: /確認なしの下書きをまとめて承認する（2 件）/ }),
+      await screen.findByRole("button", {
+        name: /そのまま承認できる下書きをまとめて承認する（2 件）/,
+      }),
     );
-    const panel = screen.getByRole("region", { name: "確認なしの下書きをまとめて承認" });
+    const panel = screen.getByRole("region", { name: "そのまま承認できる下書きをまとめて承認" });
     const boxes = within(panel).getAllByRole("checkbox");
     expect(boxes).toHaveLength(2);
     // 写っている人を確かめていない画像のある下書きは出さない

@@ -320,7 +320,9 @@ export function IntakePage() {
                       {item.reviewReasons.length > 0 ? (
                         <span className="warn-count">確認: {item.reviewReasons.join("、")}</span>
                       ) : (
-                        item.state === "pending" && <span className="ok-count">確認なし</span>
+                        item.state === "pending" && (
+                          <span className="ok-count">確かめることなし</span>
+                        )
                       )}
                     </span>
                   </NavLink>
@@ -382,14 +384,14 @@ function BulkApprove({
     return (
       <p className="bulk-approve-open">
         <button type="button" className="link-button" onClick={() => setOpen(true)}>
-          確認なしの下書きをまとめて承認する（{eligible.length} 件）
+          そのまま承認できる下書きをまとめて承認する（{eligible.length} 件）
         </button>
       </p>
     );
   }
   return (
-    <section className="panel bulk-approve" aria-label="確認なしの下書きをまとめて承認">
-      <p className="bulk-approve-head">確認なしの下書きをまとめて承認</p>
+    <section className="panel bulk-approve" aria-label="そのまま承認できる下書きをまとめて承認">
+      <p className="bulk-approve-head">そのまま承認できる下書きをまとめて承認</p>
       <p className="field-hint">
         日付・人物・公開区分・確信度の低い提案など確かめることが無く、写っている人を確かめていない画像も無い下書きです。題名を見て、承認しないものは外してください。承認を取り消せるのは直近に承認した
         {BULK_LIMIT} 件までなので、1 回に {BULK_LIMIT} 件までにしています。

@@ -201,7 +201,7 @@ function GridTile({
   );
 }
 
-/** 画像をアセットの画面と同じ形のタイルで並べる（出来事の表示の画面） */
+/** 画像を素材の画面と同じ形のタイルで並べる（出来事の表示の画面） */
 export function GalleryGrid({
   images,
   onOpen,

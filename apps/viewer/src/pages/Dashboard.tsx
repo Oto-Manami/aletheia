@@ -115,6 +115,14 @@ function Tasks({ tasks }: { tasks: NonNullable<Dashboard["tasks"]> }) {
             more={tasks.overdue.count - tasks.overdue.events.length}
           />
         </Task>
+        {tasks.pendingFaces !== undefined && (
+          <Task
+            title="確かめていない顔"
+            count={tasks.pendingFaces}
+            to="/faces"
+            note="顔認識の画面で、写っている人の候補を確かめられます"
+          />
+        )}
         {tasks.unlinkedImages !== null && tasks.unlinkedImages !== undefined && (
           <Task
             title="出来事の付いていない本人の画像"
