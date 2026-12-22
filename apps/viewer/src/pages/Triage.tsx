@@ -7,10 +7,16 @@
 // - 言及も写っている画像も無い記事は、まとめて「言及なし」にできる
 
 import { Check, ExternalLink, ImageIcon, Undo2 } from "lucide-react";
-import { type MouseEvent, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { DraftInput } from "@aletheia/intake/draft";
 import { Link, useParams, useSearchParams } from "react-router";
 import { EventLinks } from "../components/EventLinks.tsx";
+import {
+  type ShortcutHelpItem,
+  ShortcutHelp,
+  ShortcutHint,
+  useShortcuts,
+} from "../components/Shortcuts.tsx";
 import { Snippet } from "../components/Snippet.tsx";
 import { useApp } from "../context.tsx";
 import { formatInstant } from "../format.ts";
@@ -63,9 +69,12 @@ function TriageCard({
   onKeep,
   onDiscard,
   onToEvents,
+  current = false,
 }: {
   item: TriageItem;
   selected: boolean;
+  /** キーで操作している記事（J・K で移る。#223） */
+  current?: boolean;
   onSelect: (on: boolean) => void;
   appears: Record<string, boolean>;
   onToggleImage: (ref: string) => void;
@@ -105,7 +114,10 @@ function TriageCard({
     <li
       className={`panel triage-card ${hasSignal(item, appears) ? "has-signal" : ""} ${
         item.subjectMentions === 0 && item.groupMentions > 0 ? "is-group-only" : ""
-      } ${onDiscard ? "is-selectable" : ""} ${selected ? "is-selected" : ""}`}
+      } ${onDiscard ? "is-selectable" : ""} ${selected ? "is-selected" : ""} ${
+        current ? "is-current" : ""
+      }`}
+      aria-current={current ? "true" : undefined}
       onClick={selectByCard}
     >
       <div className="triage-head">
@@ -246,18 +258,30 @@ function TriageCard({
             </span>
           )}
           {onDiscard && (
-            <button type="button" className="button" disabled={busy} onClick={() => run(onDiscard)}>
+            <button
+              type="button"
+              className="button"
+              data-key="discard"
+              disabled={busy}
+              onClick={() => run(onDiscard)}
+            >
               {news ? "関係なし" : "言及なし"}
             </button>
           )}
           {news ? (
-            <button type="button" className="button primary" onClick={() => setToEvents(true)}>
+            <button
+              type="button"
+              className="button primary"
+              data-key="events"
+              onClick={() => setToEvents(true)}
+            >
               出来事に紐付ける
             </button>
           ) : (
             <button
               type="button"
               className="button primary"
+              data-key="keep"
               disabled={busy}
               onClick={() => run(onKeep)}
             >
@@ -464,6 +488,27 @@ function RecentlyDiscarded({
 /** まとめて言及なしにするとき、1 回に送る件数 */
 const BULK_CHUNK = 20;
 
+/** 振り分けの画面のキー（#223） */
+const TRIAGE_SHORTCUTS_COMMON: ShortcutHelpItem[] = [
+  { keys: ["J"], label: "次の記事へ" },
+  { keys: ["K"], label: "前の記事へ" },
+  { keys: ["X"], label: "記事を選ぶ・選ぶのをやめる（まとめて言及なしにするとき）" },
+  { keys: ["1–9"], label: "その番号の画像を「写っている」にする・やめる" },
+  { keys: ["O"], label: "元の記事を開く" },
+];
+const TRIAGE_SHORTCUTS_BLOG: ShortcutHelpItem[] = [
+  ...TRIAGE_SHORTCUTS_COMMON,
+  { keys: ["S"], label: "承認待ちに残す" },
+  { keys: ["D"], label: "言及なしにする（直近 10 件までは戻せます）" },
+  { keys: ["Shift", "D"], label: "選んだ記事をまとめて言及なしにする" },
+];
+const TRIAGE_SHORTCUTS_NEWS: ShortcutHelpItem[] = [
+  ...TRIAGE_SHORTCUTS_COMMON,
+  { keys: ["E"], label: "出来事に紐付ける" },
+  { keys: ["D"], label: "関係なしにする（直近 10 件までは戻せます）" },
+  { keys: ["Shift", "D"], label: "選んだ記事をまとめて関係なしにする" },
+];
+
 /** 狭い画面（スマホ）か。幅が変われば追う（Issue #131） */
 const NARROW = "(max-width: 767px)";
 function useNarrow(): boolean {
@@ -511,23 +556,15 @@ export function TriagePage() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   // 言及なしにしたら、開いている「直近に言及なしにしたもの」を読み直す
   const [discardVersion, setDiscardVersion] = useState(0);
+  // キーで操作している記事の位置（#223）
+  const [cursor, setCursor] = useState<number | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [message, setMessage] = useState<{
     text: string;
     error: boolean;
     /** 開く投稿（ファイルを保存できなかったとき） */
     postId?: string;
   } | null>(null);
-
-  if (!viewer.canWork) {
-    return (
-      <section className="page narrow">
-        <h1 className="page-title">{route.title}</h1>
-        <p>
-          振り分けの画面は、作業者と運営者が使えます。作業を手伝うときは、運営者に作業者にしてもらってください。
-        </p>
-      </section>
-    );
-  }
 
   const loaded = list.status === "ready" ? list.data.items : [];
   const items = loaded.filter((i) => !gone.has(i.id));
@@ -630,6 +667,73 @@ export function TriagePage() {
       )
       .finally(() => setBulkBusy(false));
   };
+  // キーで操作する（#223）。J・K で記事を移り、ほかのキーはその記事のボタンを押すのと同じにする
+  const currentIndex =
+    cursor === null || items.length === 0 ? null : Math.min(cursor, items.length - 1);
+  const currentCard = (): HTMLElement | null =>
+    currentIndex === null
+      ? null
+      : ((listRef.current?.children[currentIndex] as HTMLElement | undefined) ?? null);
+  /** いまの記事の中のボタン・リンクを押す（押せないときは何もしない） */
+  const pressIn = (selector: string): boolean => {
+    const el = currentCard()?.querySelector<HTMLElement>(selector);
+    if (!el || (el instanceof HTMLButtonElement && el.disabled)) return false;
+    el.click();
+    return true;
+  };
+  const shortcuts = useShortcuts((key, event) => {
+    const lower = key.toLowerCase();
+    if (lower === "j" || lower === "k") {
+      if (items.length === 0) return false;
+      const step = lower === "j" ? 1 : -1;
+      setCursor(
+        currentIndex === null ? 0 : Math.max(0, Math.min(items.length - 1, currentIndex + step)),
+      );
+      return true;
+    }
+    if (lower === "d" && event.shiftKey) {
+      if (picked.length === 0 || bulkBusy) return false;
+      discardPicked();
+      return true;
+    }
+    if (currentIndex === null) return false;
+    const item = items[currentIndex];
+    if (!item) return false;
+    if (lower === "x") {
+      setSelected((cur) => {
+        const next = new Set(cur);
+        if (next.has(item.id)) next.delete(item.id);
+        else next.add(item.id);
+        return next;
+      });
+      return true;
+    }
+    if (lower === "d") return pressIn('[data-key="discard"]');
+    if (lower === "s") return pressIn('[data-key="keep"]');
+    if (lower === "e") return pressIn('[data-key="events"]');
+    if (lower === "o") return pressIn("a.triage-link");
+    if (/^[1-9]$/.test(key)) return pressIn(`.triage-images > .triage-image:nth-child(${key})`);
+    return false;
+  });
+  // 移った記事が見えるようにする
+  useEffect(() => {
+    if (cursor === null) return;
+    currentCard()?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 移ったときだけ
+  }, [cursor]);
+
+  // フックを呼んだ後で返す（キーの操作のフックを、作業者でないときも同じ順で呼ぶため）
+  if (!viewer.canWork) {
+    return (
+      <section className="page narrow">
+        <h1 className="page-title">{route.title}</h1>
+        <p>
+          振り分けの画面は、作業者と運営者が使えます。作業を手伝うときは、運営者に作業者にしてもらってください。
+        </p>
+      </section>
+    );
+  }
+
   const bulkLabel = progress
     ? `${route.discard}にしています（${progress.done} / ${progress.total} 件）`
     : `選んだ ${picked.length} 件を${route.discard}にする`;
@@ -839,11 +943,18 @@ export function TriagePage() {
         </p>
       )}
 
-      <ul className="triage-list" aria-label="振り分け待ちの記事">
-        {items.map((item) => (
+      {items.length > 0 && <ShortcutHint onOpen={() => shortcuts.setHelpOpen(true)} />}
+      <ShortcutHelp
+        items={from === "news" ? TRIAGE_SHORTCUTS_NEWS : TRIAGE_SHORTCUTS_BLOG}
+        open={shortcuts.helpOpen}
+        onClose={() => shortcuts.setHelpOpen(false)}
+      />
+      <ul ref={listRef} className="triage-list" aria-label="振り分け待ちの記事">
+        {items.map((item, index) => (
           <TriageCard
             key={item.id}
             item={item}
+            current={index === currentIndex}
             selected={selected.has(item.id)}
             onSelect={(on) =>
               setSelected((s) => {

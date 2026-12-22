@@ -189,7 +189,15 @@ export function IntakePage() {
             {list.status === "ready" && ` — ${list.data.length} 件`}
           </p>
         </div>
-        <DecisionProgress entries={queued} onDismiss={(seq) => layout.decisions.dismiss(seq)} />
+        <DecisionProgress
+          entries={queued}
+          onDismiss={(seq) => layout.decisions.dismiss(seq)}
+          onReopen={async (entry) => {
+            await source.reopenIntake(entry.id);
+            layout.decisions.dismiss(entry.seq);
+            layout.changed();
+          }}
+        />
         <div className="tabs" role="tablist" aria-label="状態">
           {STATES.map((s) => (
             <button
@@ -444,13 +452,48 @@ function BulkApprove({
   );
 }
 
-/** 送っている判断の進み具合。失敗したものは、閉じるまで残す */
+/** 却下したものを、その場で承認待ちに戻す（直近 10 件まで。決定記録 0043・#223） */
+function ReopenButton({
+  entry,
+  onReopen,
+}: {
+  entry: QueuedDecision;
+  onReopen: (entry: QueuedDecision) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="link-button"
+        disabled={busy}
+        aria-label={`${entry.title ?? "（題名なし）"} の却下を戻す`}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          onReopen(entry).catch((e: unknown) => {
+            setError(e instanceof Error ? e.message : String(e));
+            setBusy(false);
+          });
+        }}
+      >
+        {busy ? "戻しています" : "戻す"}
+      </button>
+      {error && <span className="error">{error}</span>}
+    </>
+  );
+}
+
+/** 送っている判断の進み具合。失敗したものは、閉じるまで残す。却下したものは「戻す」で戻せる */
 function DecisionProgress({
   entries,
   onDismiss,
+  onReopen,
 }: {
   entries: readonly QueuedDecision[];
   onDismiss: (seq: number) => void;
+  onReopen: (entry: QueuedDecision) => Promise<void>;
 }) {
   if (entries.length === 0) return null;
   const open = entries.filter((e) => e.status === "waiting" || e.status === "running").length;
@@ -473,6 +516,9 @@ function DecisionProgress({
                 <Link to={`/posts/${e.outcome.postId}`}>投稿の画面</Link>でやり直せます）
               </span>
             ) : null}
+            {e.status === "done" && e.decision === "reject" && (
+              <ReopenButton entry={e} onReopen={onReopen} />
+            )}
             {(e.status === "done" || e.status === "failed") && (
               <button
                 type="button"
