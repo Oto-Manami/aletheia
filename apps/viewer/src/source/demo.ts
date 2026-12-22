@@ -62,6 +62,7 @@ import {
   type NewEntity,
   type SourcePreview,
   type PostTitleHit,
+  type NameHits,
   type PostEdit,
   type ParticipantStatus,
   type ParticipationCheck,
@@ -75,6 +76,7 @@ import {
   type RefLabel,
   type Role,
   type SearchHit,
+  type TextSearchOptions,
   SourceError,
   type LinkingCard,
   type LinkingList,
@@ -136,6 +138,15 @@ const DEMO_KINDS: Record<string, string> = {
 function demoChannelKind(key: string): string | null {
   return DEMO_KINDS[key.split(":")[0] ?? ""] ?? null;
 }
+
+/** デモ版の情報源の種類（投稿は情報源の名前しか持たないので、名前から決める。検索の絞り込み用） */
+const DEMO_CHANNEL_KINDS: Record<string, string> = {
+  "公式ブログ（架空）": "blog",
+  "『月刊ミホン』（架空）": "print",
+  "Web 記事（架空）": "web",
+  "ライブ配信（架空・有料）": "broadcast",
+  "番組公式 YouTube（架空）": "video",
+};
 
 export class DemoSource implements ArchiveSource {
   readonly demo = true;
@@ -818,30 +829,98 @@ export class DemoSource implements ArchiveSource {
       .slice(0, 50);
   }
 
-  async search(query: string): Promise<SearchHit[]> {
+  async search(
+    query: string,
+    options: TextSearchOptions = {},
+    page: { offset: number; limit: number } = { offset: 0, limit: 50 },
+  ): Promise<{ items: SearchHit[]; total: number }> {
     await this.delay();
     const q = query.trim();
-    if (!q) return [];
-    const hits: SearchHit[] = [];
+    if (!q) return { items: [], total: 0 };
+    // 投稿の日付（JST の暦日。本番の posts.published_on と同じ）
+    const dayOf = (p: PostView): string | null =>
+      p.publishedDate ??
+      (p.publishedAt
+        ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(
+            new Date(p.publishedAt),
+          )
+        : null);
+    // 並べるための投稿の日付（日付と日時）を添える
+    const hits: { hit: SearchHit; key: string }[] = [];
     for (const post of this.posts) {
+      const day = dayOf(post);
+      if (
+        options.authorId &&
+        !post.links.some((l) => l.role === "author" && l.target.id === options.authorId)
+      ) {
+        continue;
+      }
+      if (options.channelKind && DEMO_CHANNEL_KINDS[post.channelName] !== options.channelKind) {
+        continue;
+      }
+      if (options.from && (!day || day < options.from)) continue;
+      if (options.to && (!day || day > options.to)) continue;
       for (const asset of post.assets) {
         for (const text of asset.texts) {
           const snippetHtml = demoSnippet(text.content, q);
           if (snippetHtml) {
             hits.push({
-              assetId: asset.id,
-              postId: post.id,
-              postTitle: post.title,
-              channelName: post.channelName,
-              date: post.publishedAt ?? post.publishedDate,
-              textType: text.textType,
-              snippetHtml,
+              hit: {
+                assetId: asset.id,
+                postId: post.id,
+                postTitle: post.title,
+                channelName: post.channelName,
+                channelKind: DEMO_CHANNEL_KINDS[post.channelName] ?? null,
+                date: post.publishedAt ?? post.publishedDate,
+                datePrecision: post.publishedAt ? null : post.publishedDatePrecision,
+                textType: text.textType,
+                snippetHtml,
+              },
+              key: `${day ?? ""}|${post.publishedAt ?? ""}`,
             });
           }
         }
       }
     }
-    return hits;
+    if (options.sort === "newest") hits.sort((a, b) => b.key.localeCompare(a.key));
+    if (options.sort === "oldest") hits.sort((a, b) => a.key.localeCompare(b.key));
+    return {
+      items: hits.slice(page.offset, page.offset + page.limit).map((h) => h.hit),
+      total: hits.length,
+    };
+  }
+
+  async searchNames(query: string): Promise<NameHits> {
+    const q = query.normalize("NFKC").trim();
+    const empty = { items: [], total: 0 };
+    if (!q) return { events: empty, people: empty, works: empty, songs: empty };
+    const limit = 5;
+    const events = (await this.listEvents({ query: q })).items;
+    const people = await this.listPeople(q);
+    const works = await this.listWorks({ query: q });
+    return {
+      events: {
+        total: events.length,
+        items: events.slice(0, limit).map((e) => ({
+          id: e.id,
+          title: e.title,
+          parentTitle: e.parentTitle,
+          startsOn: e.startsOn,
+          endsOn: e.endsOn,
+          datePrecision: e.datePrecision,
+        })),
+      },
+      people: {
+        total: people.length,
+        items: people.slice(0, limit).map((p) => ({ id: p.id, type: "entity", label: p.name })),
+      },
+      works: {
+        total: works.length,
+        items: works.slice(0, limit).map((w) => ({ id: w.id, type: "entity", label: w.name })),
+      },
+      // デモ版には楽曲の一覧が無い
+      songs: empty,
+    };
   }
 
   async listAssets(
