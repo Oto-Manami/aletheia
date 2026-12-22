@@ -6745,6 +6745,7 @@ button.participation {
 }
 .linking-candidate-days {
   font-size: 12px;
+  white-space: nowrap;
 }
 .linking-reasons {
   display: flex;
@@ -6813,6 +6814,28 @@ button.participation {
 .linking-search-results button {
   width: 100%;
   text-align: left;
+}
+/* 直近の操作を戻す（#224） */
+.linking-recent {
+  font-size: 13px;
+}
+.linking-recent summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.linking-recent ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.linking-recent li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 .linking-status {
   margin: 0;

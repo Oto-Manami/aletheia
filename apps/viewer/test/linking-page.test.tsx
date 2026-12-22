@@ -176,6 +176,55 @@ describe("紐付けの画面", () => {
     expect((select as HTMLSelectElement).value).toBe("e1000000-0000-4000-8000-000000000003");
   });
 
+  it("直近の操作から、付けた紐付けと「関係ない」を戻せる", async () => {
+    const user = userEvent.setup();
+    const { source } = open(`/linking/${POST}`);
+    const candidates = await screen.findByRole("region", { name: "出来事の候補" });
+    const first = (await within(candidates).findAllByRole("listitem"))[0]!;
+    // 画像 1・2 を公演の 1 日目に付ける
+    await user.click(images().getByRole("button", { name: "画像 3（選んでいます）" }));
+    await user.click(images().getByRole("button", { name: "画像 4（選んでいます）" }));
+    await user.click(within(first).getByRole("button", { name: /^12\/1 1 日目/ }));
+    await screen.findByText(/^2 枚を「冬の試験公演 1 日目（.+）」に付けました$/);
+    expect(source.linking.count()).toBe(5);
+
+    // 直近の操作に出ていて、戻すと付ける前に戻る
+    await user.click(await screen.findByText(/^直近の操作を戻す（1 件/));
+    const recent = screen.getByRole("list", { name: "直近の操作" });
+    expect(
+      within(recent).getByText(/の 2 枚を「冬の試験公演 1 日目（.+）」に付けた$/),
+    ).toBeTruthy();
+    await user.click(within(recent).getByRole("button", { name: "戻す" }));
+    await screen.findByText(/^戻しました: /);
+    expect(source.linking.count()).toBe(7);
+    // 画像 1 の出来事の欄が空に戻る
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("list", { name: "画像 1 の出来事" })).queryAllByRole("listitem"),
+      ).toHaveLength(0),
+    );
+    expect(screen.queryByText(/^直近の操作を戻す/)).toBeNull();
+
+    // 「関係ない」も戻せる
+    await user.keyboard("0");
+    await waitFor(() => expect(source.linking.count()).toBe(3));
+    await user.click(await screen.findByText(/^直近の操作を戻す（1 件/));
+    await user.click(
+      within(screen.getByRole("list", { name: "直近の操作" })).getByRole("button", {
+        name: "戻す",
+      }),
+    );
+    await waitFor(() => expect(source.linking.count()).toBe(7));
+  });
+
+  it("カードから一覧に戻れる（幅の狭い画面のため。絞り込みは残す）", async () => {
+    const user = userEvent.setup();
+    const { router } = open(`/linking/${POST}?target=own`);
+    await user.click(await screen.findByRole("link", { name: "一覧に戻る" }));
+    expect(router.state.location.pathname).toBe("/linking");
+    expect(router.state.location.search).toBe("?target=own");
+  });
+
   it("閲覧者には使えない", async () => {
     open("/linking", { ...worker, canWork: false });
     expect(await screen.findByText("紐付けの画面は、作業者と運営者が使えます。")).toBeTruthy();
