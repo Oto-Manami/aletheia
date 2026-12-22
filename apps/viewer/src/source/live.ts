@@ -420,6 +420,57 @@ export class LiveSource implements ArchiveSource {
     return { url, release: () => URL.revokeObjectURL(url) };
   }
 
+  async lookupImage(image: Blob): Promise<ImageLookupMatch[]> {
+    const { data } = await this.supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) throw new SourceError("ログインが必要です", 401);
+    // 中身を変えないので、読み込んだ画面のデータは捨てない（api() は POST の後に捨てる）
+    const res = await fetch(new URL("/images/lookup", this.apiUrl), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": image.type || "application/octet-stream",
+      },
+      body: image,
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      matches?: {
+        asset_id: string;
+        distance: number;
+        post_id: string | null;
+        post_title: string | null;
+        channel_name: string | null;
+        published_at: string | null;
+        published_date: string | null;
+        events: {
+          id: string;
+          title: string;
+          parent_title: string | null;
+          starts_on: string | null;
+        }[];
+      }[];
+    };
+    if (!res.ok) {
+      throw new SourceError(json.error ?? `画像を探せませんでした（${res.status}）`, res.status);
+    }
+    return (json.matches ?? []).map((m) => ({
+      assetId: m.asset_id,
+      distance: m.distance,
+      postId: m.post_id,
+      postTitle: m.post_title,
+      channelName: m.channel_name,
+      publishedAt: m.published_at,
+      publishedDate: m.published_date,
+      events: m.events.map((e) => ({
+        id: e.id,
+        title: e.title,
+        parentTitle: e.parent_title,
+        startsOn: e.starts_on,
+      })),
+    }));
+  }
+
   /** API からファイルの中身を読む */
   private async apiBlob(path: string): Promise<Blob> {
     const { data } = await this.supabase.auth.getSession();
@@ -1779,57 +1830,6 @@ export class LiveSource implements ArchiveSource {
         snippetHtml: h.snippet,
       };
     });
-  }
-
-  async lookupImage(image: Blob): Promise<ImageLookupMatch[]> {
-    const { data } = await this.supabase.auth.getSession();
-    const token = data.session?.access_token;
-    if (!token) throw new SourceError("ログインが必要です", 401);
-    // 中身を変えないので、読み込んだ画面のデータは捨てない（api() は POST の後に捨てる）
-    const res = await fetch(new URL("/images/lookup", this.apiUrl), {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": image.type || "application/octet-stream",
-      },
-      body: image,
-    });
-    const json = (await res.json().catch(() => ({}))) as {
-      error?: string;
-      matches?: {
-        asset_id: string;
-        distance: number;
-        post_id: string | null;
-        post_title: string | null;
-        channel_name: string | null;
-        published_at: string | null;
-        published_date: string | null;
-        events: {
-          id: string;
-          title: string;
-          parent_title: string | null;
-          starts_on: string | null;
-        }[];
-      }[];
-    };
-    if (!res.ok) {
-      throw new SourceError(json.error ?? `画像を探せませんでした（${res.status}）`, res.status);
-    }
-    return (json.matches ?? []).map((m) => ({
-      assetId: m.asset_id,
-      distance: m.distance,
-      postId: m.post_id,
-      postTitle: m.post_title,
-      channelName: m.channel_name,
-      publishedAt: m.published_at,
-      publishedDate: m.published_date,
-      events: m.events.map((e) => ({
-        id: e.id,
-        title: e.title,
-        parentTitle: e.parent_title,
-        startsOn: e.starts_on,
-      })),
-    }));
   }
 
   async searchPostTitles(query: string): Promise<PostTitleHit[]> {

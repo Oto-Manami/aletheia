@@ -87,7 +87,6 @@ import {
 } from "./auth.ts";
 import { registerArticleRoutes } from "./articles.ts";
 import { registerAssetRoutes, removeSeparateThumbnails } from "./assets.ts";
-import { registerImageLookupRoutes } from "./image-lookup.ts";
 import { serial } from "./serial.ts";
 import { matchSender, matchUrl } from "./urls.ts";
 import { registerEventRoutes, userIdOf } from "./events.ts";
@@ -121,6 +120,7 @@ import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { registerFaceRoutes } from "./faces.ts";
 import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
+import { registerImageLookupRoutes } from "./image-lookup.ts";
 
 const uuid = z.uuid();
 

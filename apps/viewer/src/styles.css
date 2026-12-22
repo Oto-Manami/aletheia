@@ -1396,6 +1396,100 @@ button.back-link {
   height: 40px;
 }
 
+/* 画像で探す（逆引き 段階 1。Issue #226） */
+.search-alt {
+  margin: -8px 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.image-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 120px;
+  margin-bottom: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--subtle);
+  color: var(--muted);
+  cursor: pointer;
+}
+.image-drop:hover,
+.image-drop.is-dragging {
+  border-color: var(--focus);
+  color: var(--ink);
+}
+.image-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.image-lookup-picked {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.image-lookup-picked img {
+  max-width: 200px;
+  max-height: 160px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.image-lookup-matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.image-lookup-match {
+  display: grid;
+  grid-template-columns: 96px 1fr auto;
+  align-items: start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.image-lookup-match:first-child {
+  border-top: 0;
+}
+.image-lookup-thumb {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--subtle);
+}
+.image-lookup-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.image-lookup-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.image-lookup-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.image-lookup-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.image-lookup-closeness {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.image-lookup-closeness.is-same {
+  color: var(--success-ink);
+  font-weight: 600;
+}
+
 .result-count {
   font-size: 13px;
   color: var(--muted);
@@ -6818,98 +6912,4 @@ button.participation {
   margin: 0;
   font-size: 13px;
   color: var(--success-ink);
-}
-
-/* 画像で探す（逆引き 段階 1。Issue #226） */
-.search-alt {
-  margin: -8px 0 16px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.image-drop {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 120px;
-  margin-bottom: 16px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--subtle);
-  color: var(--muted);
-  cursor: pointer;
-}
-.image-drop:hover,
-.image-drop.is-dragging {
-  border-color: var(--focus);
-  color: var(--ink);
-}
-.image-drop:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.image-lookup-picked {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  margin: 0 0 16px;
-}
-.image-lookup-picked img {
-  max-width: 200px;
-  max-height: 160px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-}
-.image-lookup-matches {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.image-lookup-match {
-  display: grid;
-  grid-template-columns: 96px 1fr auto;
-  align-items: start;
-  gap: 12px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border);
-}
-.image-lookup-match:first-child {
-  border-top: 0;
-}
-.image-lookup-thumb {
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 72px;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--subtle);
-}
-.image-lookup-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.image-lookup-info {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  font-size: 13px;
-}
-.image-lookup-title {
-  font-weight: 600;
-  color: var(--ink);
-}
-.image-lookup-events {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.image-lookup-closeness {
-  font-size: 12px;
-  white-space: nowrap;
-}
-.image-lookup-closeness.is-same {
-  color: var(--success-ink);
-  font-weight: 600;
 }

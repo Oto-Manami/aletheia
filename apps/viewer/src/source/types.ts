@@ -210,6 +210,14 @@ export interface SearchHit {
   snippetHtml: string;
 }
 
+/** 題名が当てはまる投稿 */
+export interface PostTitleHit {
+  postId: string;
+  title: string;
+  channelName: string;
+  date: string | null;
+}
+
 /** 画像を渡して探したときの、見た目が似た保存済みの画像（Issue #226） */
 export interface ImageLookupMatch {
   assetId: string;
@@ -222,14 +230,6 @@ export interface ImageLookupMatch {
   publishedDate: string | null;
   /** 画像か投稿が紐付いている出来事 */
   events: { id: string; title: string; parentTitle: string | null; startsOn: string | null }[];
-}
-
-/** 題名が当てはまる投稿 */
-export interface PostTitleHit {
-  postId: string;
-  title: string;
-  channelName: string;
-  date: string | null;
 }
 
 export interface AssetView {
