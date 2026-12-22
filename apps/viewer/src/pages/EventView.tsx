@@ -284,6 +284,13 @@ function EventView({ detail }: { detail: EventDetail }) {
               onOpen={(index) => setViewing(mainImages.length + index)}
             />
           )}
+          {otherImages.length > 0 && (
+            <p className="event-view-more">
+              <Link to={`/assets?event=${encodeURIComponent(detail.id)}`}>
+                素材の画面で、撮影した人・年月などで絞って見る
+              </Link>
+            </p>
+          )}
         </section>
       )}
 

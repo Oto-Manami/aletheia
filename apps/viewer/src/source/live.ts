@@ -35,6 +35,7 @@ import {
   type ArchiveSource,
   type AssetCard,
   type AssetFilter,
+  type AssetOptions,
   type AssetView,
   type Classification,
   type Decision,
@@ -1801,104 +1802,75 @@ export class LiveSource implements ArchiveSource {
   async listAssets(
     filter: AssetFilter,
     page: { offset: number; limit: number },
-  ): Promise<{ items: AssetCard[]; hasMore: boolean }> {
-    const type = filter.mediaType ?? "image";
-    let ids: string[] | null = null;
-    let hasMoreLinks = false;
-    // シリーズ（決定記録 0064）か写っている人で絞るときは、紐付けを新しい順に区切って取り、そのアセットを読む
-    const by = filter.seriesId
-      ? { role: "series", to: filter.seriesId }
-      : filter.personId
-        ? { role: "appears", to: filter.personId }
-        : null;
-    if (by) {
-      const links = rowsOf<{ from_id: string }>(
-        await this.supabase
-          .from("links")
-          .select("from_id")
-          .eq("from_type", "asset")
-          .eq("to_type", "entity")
-          .eq("to_id", by.to)
-          .eq("role", by.role)
-          .eq("review_state", "accepted")
-          .order("created_at", { ascending: false })
-          .range(page.offset, page.offset + page.limit),
-      );
-      hasMoreLinks = links.length > page.limit;
-      ids = links.slice(0, page.limit).map((l) => l.from_id);
-      // シリーズと写っている人の両方なら、区切った分のうち、その人が写っているものだけにする
-      if (filter.seriesId && filter.personId && ids.length > 0) {
-        const both = rowsOf<{ from_id: string }>(
-          await this.supabase
-            .from("links")
-            .select("from_id")
-            .eq("from_type", "asset")
-            .eq("to_type", "entity")
-            .eq("to_id", filter.personId)
-            .eq("role", "appears")
-            .eq("review_state", "accepted")
-            .in("from_id", ids),
-        );
-        const keep = new Set(both.map((l) => l.from_id));
-        ids = ids.filter((id) => keep.has(id));
-      }
-      if (ids.length === 0) return { items: [], hasMore: hasMoreLinks };
+  ): Promise<{ items: AssetCard[]; hasMore: boolean; total: number }> {
+    const params = new URLSearchParams({
+      type: filter.mediaType ?? "image",
+      sort: filter.sort ?? "published_desc",
+      offset: String(page.offset),
+      limit: String(page.limit),
+    });
+    if (filter.channelId) params.set("channel", filter.channelId);
+    if (filter.personId) params.set("person", filter.personId);
+    if (filter.photographerId) params.set("photographer", filter.photographerId);
+    if (filter.seriesId) params.set("series", filter.seriesId);
+    if (filter.eventId) params.set("event", filter.eventId);
+    if (filter.year !== undefined) params.set("year", String(filter.year));
+    if (filter.year !== undefined && filter.month !== undefined) {
+      params.set("month", String(filter.month));
     }
-    let q = this.supabase
-      .from("assets")
-      .select(
-        "id, media_type, title, attributes, duration_ms, created_at, posts!inner(id, title, display_title, url, published_at, published_date, channel_id, channels(name)), asset_files(variant, provider, storage_key, byte_size)",
-      )
-      .neq("file_policy", "reference_only")
-      .order("created_at", { ascending: false });
-    if (type !== "all") q = q.eq("media_type", type);
-    if (filter.channelId) q = q.eq("posts.channel_id", filter.channelId);
-    q = ids ? q.in("id", ids) : q.range(page.offset, page.offset + page.limit);
-    const rows = rowsOf<{
-      id: string;
-      media_type: string;
-      title: string | null;
-      attributes: Record<string, unknown> | null;
-      duration_ms?: number | null;
-      created_at: string;
-      posts: {
+    const r = await this.api<{
+      total: number;
+      items: {
         id: string;
+        media_type: string;
         title: string | null;
-        display_title?: string | null;
-        url: string | null;
+        source_url: string | null;
+        duration_ms: number | null;
+        saved_at: string;
+        post_id: string;
+        post_title: string | null;
+        page_url: string | null;
         published_at: string | null;
         published_date: string | null;
-        channels: { name: string } | null;
-      } | null;
-      asset_files: {
-        variant: string;
-        provider: string;
-        storage_key: string;
-        byte_size: number | null;
+        published_date_precision: string | null;
+        channel_name: string;
+        original: { provider: string; storage_key: string; byte_size: number | null } | null;
+        has_poster: boolean;
       }[];
-    }>(await q);
-    const hasMore = ids ? hasMoreLinks : rows.length > page.limit;
-    const items = (ids ? rows : rows.slice(0, page.limit)).map((a) => {
-      const source = a.attributes?.["source_url"];
-      return {
+    }>("GET", `/assets?${params}`);
+    return {
+      total: r.total,
+      hasMore: page.offset + r.items.length < r.total,
+      items: r.items.map((a) => ({
         id: a.id,
-        postId: a.posts?.id ?? null,
-        postTitle: a.posts?.display_title ?? a.posts?.title ?? null,
-        channelName: a.posts?.channels?.name ?? "",
-        publishedAt: a.posts?.published_at ?? null,
-        publishedDate: a.posts?.published_date ?? null,
+        postId: a.post_id,
+        postTitle: a.post_title,
+        channelName: a.channel_name,
+        publishedAt: a.published_at,
+        publishedDate: a.published_date,
+        publishedDatePrecision: a.published_date_precision,
         mediaType: a.media_type,
         title: a.title,
-        imageUrl: a.media_type === "image" && typeof source === "string" ? source : null,
-        openUrl: openUrlOf(a.asset_files.find((f) => f.variant === "original")),
-        pageUrl: a.posts?.url ?? null,
-        byteSize: a.asset_files.find((f) => f.variant === "original")?.byte_size ?? null,
-        savedAt: a.created_at,
-        hasPoster: a.asset_files.some((f) => f.variant === "preview"),
-        durationMs: a.duration_ms ?? null,
-      };
-    });
-    return { items, hasMore };
+        imageUrl: a.source_url,
+        openUrl: openUrlOf(a.original ?? undefined),
+        pageUrl: a.page_url,
+        byteSize: a.original?.byte_size ?? null,
+        savedAt: a.saved_at,
+        hasPoster: a.has_poster,
+        durationMs: a.duration_ms,
+      })),
+    };
+  }
+
+  async assetOptions(mediaType: string): Promise<AssetOptions> {
+    const r = await this.api<{
+      photographers: { id: string; name: string }[];
+      years: { year: number; months: number[] }[];
+    }>("GET", `/assets/options?${new URLSearchParams({ type: mediaType })}`);
+    return {
+      photographers: r.photographers.map((p) => ({ id: p.id, type: "entity", label: p.name })),
+      years: r.years,
+    };
   }
 
   async listChannels(): Promise<{ id: string; name: string }[]> {

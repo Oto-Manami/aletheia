@@ -1,4 +1,5 @@
-// アセットの一覧: 保存した画像などを新しい順に並べ、種類・情報源・写っている人で絞る
+// 素材の一覧（アセットの画面）: 保存した画像などを投稿の新しい順に並べ、種類・情報源・写っている人・撮影した人・
+// シリーズ・出来事（日程を含む）・年月で絞る。並べ方を変えられ、条件に合う件数を出す（Issue #221）
 //
 // 画像は、保存した原本から作った縮めた画像を表示する（元のサイトが消えても見られる。保存した原本は保存先で開く）。
 // 同じファイルの重複（記録だけの素材）は出さない。参加者だけが見られる。
@@ -6,7 +7,17 @@
 // 画像を押すと、その場で元の画質の画像を大きく開き、横に紐付いているもの（投稿・写っている人・出来事など）を出す。
 // 動画・音声は、表紙の画像があれば縮めた画像を並べ、押すとその場で再生する（原本は API から読む）。
 
-import { ExternalLink, FileText, Film, Globe, ImageOff, Music, Play } from "lucide-react";
+import {
+  ExternalLink,
+  FileText,
+  Film,
+  Globe,
+  ImageOff,
+  Music,
+  Play,
+  Search,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { type GalleryImage, ImageViewer } from "../components/MaterialGallery.tsx";
@@ -14,8 +25,8 @@ import { MediaViewer } from "../components/StoredMedia.tsx";
 import { durationLabel } from "../components/SourcePreview.tsx";
 import { useApp } from "../context.tsx";
 import { formatBytes } from "../capture.ts";
-import { formatInstant, formatPublished, MEDIA_LABELS } from "../format.ts";
-import type { AssetCard, AssetFilter, RefLabel } from "../source/types.ts";
+import { eventDateLabel, formatInstant, formatPublished, MEDIA_LABELS } from "../format.ts";
+import type { AssetCard, AssetFilter, AssetSort, EventSummary, RefLabel } from "../source/types.ts";
 import { useLoad } from "../use-load.ts";
 
 /** 1 回に読み込む枚数 */
@@ -28,6 +39,129 @@ const TYPES: { key: string; label: string }[] = [
   { key: "webpage", label: "原文（HTML）" },
   { key: "all", label: "すべて" },
 ];
+
+/** 並べ方（既定は投稿の新しい順。URL には既定以外だけを書く） */
+const SORTS: { key: AssetSort; label: string }[] = [
+  { key: "published_desc", label: "投稿の新しい順" },
+  { key: "published_asc", label: "投稿の古い順" },
+  { key: "saved_desc", label: "保存した新しい順" },
+];
+
+/** 件数の言い方（画像 1,234 枚など） */
+function countLabel(type: string, n: number): string {
+  const num = n.toLocaleString("ja-JP");
+  switch (type) {
+    case "image":
+      return `画像 ${num} 枚`;
+    case "video":
+      return `動画 ${num} 本`;
+    case "audio":
+      return `音声 ${num} 件`;
+    case "webpage":
+      return `原文 ${num} 件`;
+    default:
+      return `${num} 件`;
+  }
+}
+
+/** URL の年・月（年は 4 桁、月は 1〜12。月は年と一緒のときだけ） */
+function yearMonthOf(params: URLSearchParams): { year?: number; month?: number } {
+  const raw = params.get("year") ?? "";
+  if (!/^\d{4}$/.test(raw)) return {};
+  const year = Number(raw);
+  const month = Number(params.get("month"));
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? { year, month } : { year };
+}
+
+/** 出来事で絞る欄。選んでいれば名前と「外す」、選んでいなければ名前で探す */
+function EventFilter({
+  eventId,
+  onChange,
+}: {
+  eventId: string;
+  onChange: (eventId: string) => void;
+}) {
+  const { source } = useApp();
+  const [query, setQuery] = useState("");
+  // 探した言葉ごとの結果（言葉を変えたら、前の結果は出さない）
+  const [found, setFound] = useState<{ query: string; items: EventSummary[] } | null>(null);
+  const [label] = useLoad(
+    () =>
+      eventId
+        ? source.labels([{ id: eventId, type: "event" }]).then((r) => r[0]?.label ?? null)
+        : Promise.resolve(null),
+    [source, eventId],
+  );
+  const q = query.trim();
+  useEffect(() => {
+    if (!q || eventId) return;
+    let stopped = false;
+    const timer = setTimeout(() => {
+      void source.listEvents({ query: q }).then((r) => {
+        if (!stopped) setFound({ query: q, items: r.items.slice(0, 8) });
+      });
+    }, 250);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [source, q, eventId]);
+
+  if (eventId) {
+    const name =
+      label.status === "ready" ? (label.data ?? "（見つからない出来事）") : "読み込んでいます";
+    return (
+      <div className="asset-event" role="group" aria-label="出来事で絞る">
+        <span className="asset-event-chosen">
+          出来事: <Link to={`/events/${encodeURIComponent(eventId)}`}>{name}</Link>
+          <span className="quiet">（日程を含む）</span>
+        </span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="出来事で絞るのをやめる"
+          onClick={() => onChange("")}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+  const items = found && found.query === q && q ? found.items : null;
+  return (
+    <div className="asset-event" role="group" aria-label="出来事で絞る">
+      <label className="triage-select">
+        <Search size={14} aria-hidden="true" />
+        出来事
+        <input
+          value={query}
+          placeholder="出来事の題名で探す"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+      {items && items.length === 0 && <p className="quiet">見つかりません</p>}
+      {items && items.length > 0 && (
+        <ul className="asset-event-results" aria-label="出来事の候補">
+          {items.map((e) => (
+            <li key={e.id}>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setQuery("");
+                  onChange(e.id);
+                }}
+              >
+                {e.parentTitle ? `${e.parentTitle} ` : ""}
+                {e.title}（{eventDateLabel(e.startsOn, e.endsOn, e.datePrecision)}）
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function TypeIcon({ type }: { type: string }) {
   const props = { size: 22, "aria-hidden": true } as const;
@@ -314,19 +448,39 @@ export function AssetsPage() {
   const type = TYPES.find((t) => t.key === params.get("type"))?.key ?? "image";
   const channelId = params.get("channel") ?? "";
   const personId = params.get("person") ?? "";
+  const photographerId = params.get("photographer") ?? "";
   const seriesId = params.get("series") ?? "";
+  const eventId = params.get("event") ?? "";
+  const { year, month } = yearMonthOf(params);
+  const sort = SORTS.find((x) => x.key === params.get("sort"))?.key ?? "published_desc";
   const filter: AssetFilter = {
     mediaType: type,
+    sort,
     ...(channelId ? { channelId } : {}),
     ...(personId ? { personId } : {}),
+    ...(photographerId ? { photographerId } : {}),
     ...(seriesId ? { seriesId } : {}),
+    ...(eventId ? { eventId } : {}),
+    ...(year !== undefined ? { year } : {}),
+    ...(month !== undefined ? { month } : {}),
   };
+  const key = JSON.stringify([
+    type,
+    sort,
+    channelId,
+    personId,
+    photographerId,
+    seriesId,
+    eventId,
+    year,
+    month,
+  ]);
 
   const [first] = useLoad(
     () => source.listAssets(filter, { offset: 0, limit: PAGE }),
-    [source, type, channelId, personId, seriesId],
+    [source, key],
     [],
-    `assets:${JSON.stringify([type, channelId, personId, seriesId])}`,
+    `assets:${key}`,
   );
   // 「もっと見る」で足した分（条件が変わったら捨てる）
   const [extra, setExtra] = useState<{ key: string; items: AssetCard[]; hasMore: boolean }>({
@@ -334,7 +488,6 @@ export function AssetsPage() {
     items: [],
     hasMore: false,
   });
-  const key = `${type}|${channelId}|${personId}|${seriesId}`;
   const more = extra.key === key ? extra : { key, items: [], hasMore: false };
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -362,12 +515,22 @@ export function AssetsPage() {
     [],
     "asset-options",
   );
+  // 撮影した人・年月の選択肢（その種類の素材があるものだけ）
+  const [facets] = useLoad(
+    () => source.assetOptions(type),
+    [source, type],
+    [],
+    `asset-facets:${type}`,
+  );
+  const photographers = facets.status === "ready" ? facets.data.photographers : [];
+  const years = facets.status === "ready" ? facets.data.years : [];
+  const monthsOf = years.find((y) => y.year === year)?.months ?? [];
 
   if (!viewer.isMember) {
     return (
       <section className="page narrow">
-        <h1 className="page-title">アセット</h1>
-        <p>アセットの一覧は、参加者として登録された人だけが見られます。</p>
+        <h1 className="page-title">素材</h1>
+        <p>素材の一覧は、参加者として登録された人だけが見られます。</p>
       </section>
     );
   }
@@ -376,13 +539,30 @@ export function AssetsPage() {
     type?: string;
     channel?: string;
     person?: string;
+    photographer?: string;
     series?: string;
+    event?: string;
+    year?: string;
+    month?: string;
+    sort?: string;
   }) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) {
-      if (!v || (k === "type" && v === "image")) next.delete(k);
-      else next.set(k, v);
+      if (!v || (k === "type" && v === "image") || (k === "sort" && v === "published_desc")) {
+        next.delete(k);
+      } else next.set(k, v);
     }
+    // 年を外したら月も外す
+    if (!next.get("year")) next.delete("month");
+    setParams(next);
+  };
+  const filtered = Boolean(
+    channelId || personId || photographerId || seriesId || eventId || year !== undefined,
+  );
+  const clearFilters = () => {
+    const next = new URLSearchParams();
+    if (type !== "image") next.set("type", type);
+    if (sort !== "published_desc") next.set("sort", sort);
     setParams(next);
   };
 
@@ -412,9 +592,9 @@ export function AssetsPage() {
   return (
     <section className="page wide">
       <div className="page-head">
-        <h1 className="page-title">アセット</h1>
+        <h1 className="page-title">素材</h1>
         <p className="page-sub">
-          承認して保存した画像・動画・ページです。保存した新しい順に並びます。押すと投稿を開きます。
+          承認して保存した画像・動画・ページです。既定では投稿の日付の新しい順に並びます。題名を押すと投稿を開きます。
         </p>
       </div>
 
@@ -434,6 +614,20 @@ export function AssetsPage() {
               </button>
             ))}
           </div>
+          <span className="triage-select">
+            <label htmlFor="assets-sort">並び</label>
+            <select
+              id="assets-sort"
+              value={sort}
+              onChange={(e) => setView({ sort: e.target.value })}
+            >
+              {SORTS.map((x) => (
+                <option key={x.key} value={x.key}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </span>
           <span className="triage-select">
             <label htmlFor="assets-channel">情報源</label>
             <select
@@ -483,8 +677,79 @@ export function AssetsPage() {
                 ))}
             </select>
           </span>
+          {(photographers.length > 0 || photographerId) && (
+            <span className="triage-select">
+              <label htmlFor="assets-photographer">撮影した人</label>
+              <select
+                id="assets-photographer"
+                value={photographerId}
+                onChange={(e) => setView({ photographer: e.target.value })}
+              >
+                <option value="">指定しない</option>
+                {photographerId && !photographers.some((p) => p.id === photographerId) && (
+                  <option value={photographerId}>（選んでいる人）</option>
+                )}
+                {photographers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
+          <span className="triage-select">
+            <label htmlFor="assets-year">年</label>
+            <select
+              id="assets-year"
+              value={year ?? ""}
+              onChange={(e) => setView({ year: e.target.value, month: "" })}
+            >
+              <option value="">指定しない</option>
+              {year !== undefined && !years.some((y) => y.year === year) && (
+                <option value={year}>{year} 年</option>
+              )}
+              {years.map((y) => (
+                <option key={y.year} value={y.year}>
+                  {y.year} 年
+                </option>
+              ))}
+            </select>
+          </span>
+          <span className="triage-select">
+            <label htmlFor="assets-month">月</label>
+            <select
+              id="assets-month"
+              value={month ?? ""}
+              disabled={year === undefined}
+              onChange={(e) => setView({ month: e.target.value })}
+            >
+              <option value="">指定しない</option>
+              {month !== undefined && !monthsOf.includes(month) && (
+                <option value={month}>{month} 月</option>
+              )}
+              {monthsOf.map((m) => (
+                <option key={m} value={m}>
+                  {m} 月
+                </option>
+              ))}
+            </select>
+          </span>
         </div>
       </div>
+      <EventFilter eventId={eventId} onChange={(id) => setView({ event: id })} />
+      {first.status === "ready" && (
+        <p className="quiet asset-count" role="status">
+          {countLabel(type, first.data.total)}
+          {filtered && (
+            <>
+              {"（絞り込んでいます） "}
+              <button type="button" className="link-button" onClick={clearFilters}>
+                絞り込みを外す
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {first.status === "loading" && <p className="quiet">読み込んでいます</p>}
       {first.status === "error" && (
@@ -494,20 +759,20 @@ export function AssetsPage() {
       )}
       {first.status === "ready" && items.length === 0 && (
         <p className="quiet">
-          {personId || channelId || type !== "image"
-            ? "条件に合うアセットはありません。絞り込みを外すと、ほかのものが見られます。"
+          {filtered || type !== "image"
+            ? "条件に合う素材はありません。絞り込みを外すと、ほかのものが見られます。"
             : "まだ保存した画像はありません。承認すると、ここに並びます。"}
         </p>
       )}
       {items.length > 0 &&
         (type === "webpage" ? (
-          <ul className="panel asset-pages" aria-label="アセット">
+          <ul className="panel asset-pages" aria-label="素材">
             {items.map((a) => (
               <PageRow key={a.id} asset={a} />
             ))}
           </ul>
         ) : (
-          <ul className="asset-grid" aria-label="アセット">
+          <ul className="asset-grid" aria-label="素材">
             {items.map((a) => {
               const at = images.findIndex((x) => x.id === a.id);
               const playable =
