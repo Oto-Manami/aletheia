@@ -3332,6 +3332,11 @@ details.more[open] > summary {
   font-weight: 600;
   color: var(--ink);
 }
+/* 素材の画面へ（その出来事で絞る。Issue #221） */
+.event-view-more {
+  margin: 0;
+  font-size: 13px;
+}
 .event-gallery-picture {
   width: 100%;
   padding: 0;
@@ -4255,6 +4260,52 @@ a.asset-tile-title:hover {
 .asset-more {
   margin: 20px auto 0;
   display: block;
+}
+
+/* 素材の一覧の絞り込み（出来事・件数。Issue #221） */
+.asset-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: -6px 0 12px;
+  font-size: 13px;
+}
+.asset-event input {
+  width: 16rem;
+  height: 32px;
+  font-size: 13px;
+}
+.asset-event-chosen {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--muted);
+}
+.asset-event-chosen a {
+  color: var(--ink);
+  font-weight: 600;
+}
+.asset-event-results {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.asset-event-results .button {
+  height: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+  text-align: left;
+}
+.asset-count {
+  margin: 0 0 12px;
+  font-size: 13px;
 }
 
 @media (max-width: 480px) {
@@ -6818,54 +6869,4 @@ button.participation {
   margin: 0;
   font-size: 13px;
   color: var(--success-ink);
-}
-
-/* 素材の一覧の絞り込み（出来事・件数。Issue #221） */
-.asset-event {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: -6px 0 12px;
-  font-size: 13px;
-}
-.asset-event input {
-  width: 16rem;
-  height: 32px;
-  font-size: 13px;
-}
-.asset-event-chosen {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
-  color: var(--muted);
-}
-.asset-event-chosen a {
-  color: var(--ink);
-  font-weight: 600;
-}
-.asset-event-results {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.asset-event-results .button {
-  height: auto;
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 13px;
-  text-align: left;
-}
-.asset-count {
-  margin: 0 0 12px;
-  font-size: 13px;
-}
-.event-view-more {
-  margin: 0;
-  font-size: 13px;
 }
