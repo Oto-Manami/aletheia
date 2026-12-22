@@ -16,6 +16,7 @@ const pages = {
   duplicates: () => import("./pages/Duplicates.tsx"),
   events: () => import("./pages/Events.tsx"),
   faces: () => import("./pages/Faces.tsx"),
+  imageSearch: () => import("./pages/ImageSearch.tsx"),
   eventView: () => import("./pages/EventView.tsx"),
   intake: () => import("./pages/IntakeList.tsx"),
   intakeDetail: () => import("./pages/IntakeDetail.tsx"),
@@ -53,6 +54,7 @@ const DisplaySettings = page(pages.settings, "DisplaySettings");
 const PostPage = page(pages.post, "PostPage");
 const PostEditPage = page(pages.postEdit, "PostEditPage");
 const SearchPage = page(pages.search, "SearchPage");
+const ImageSearchPage = page(pages.imageSearch, "ImageSearchPage");
 const SongsPage = page(pages.songs, "SongsPage");
 const TriagePage = page(pages.triage, "TriagePage");
 const WorksPage = page(pages.works, "WorksPage");
@@ -140,6 +142,8 @@ export const routes: RouteObject[] = [
       { path: "works/grouping", element: <WorkGroupingPage /> },
       { path: "works/:id", element: <WorksPage /> },
       { path: "search", element: <SearchPage /> },
+      // 画像を渡して探す（逆引き 段階 1。Issue #226）
+      { path: "search/image", element: <ImageSearchPage /> },
       { path: "posts/:id", element: <PostPage /> },
       { path: "posts/:id/edit", element: <PostEditPage /> },
       {

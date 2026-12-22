@@ -55,6 +55,9 @@ export function SearchPage() {
           検索
         </button>
       </form>
+      <p className="search-alt">
+        <Link to="/search/image">画像を渡して探す</Link>（見かけた画像がアーカイブに入っているか）
+      </p>
 
       {!query && (
         <p className="empty">覚えている言葉の一部で探せます。全角・半角の違いは区別しません。</p>

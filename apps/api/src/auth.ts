@@ -85,11 +85,20 @@ export function assertWorker(actor: Actor): void {
   if (actor.kind === "user" && actor.role === "viewer") throw readOnly();
 }
 
+/**
+ * 中身を変えない POST。本文で画像などを渡すため GET にできないもの（画像を渡して探す。Issue #226）。
+ * 閲覧者も使える
+ */
+export const READ_ONLY_POSTS: readonly string[] = ["/images/lookup"];
+
 /** 見る（GET）以外は、作業者・運営者だけを通す。requireMember の後に置く */
 export const writesNeedWorker = createMiddleware<AuthEnv>(async (c, next) => {
-  if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.method !== "OPTIONS") {
-    assertWorker(c.get("actor"));
-  }
+  const reading =
+    c.req.method === "GET" ||
+    c.req.method === "HEAD" ||
+    c.req.method === "OPTIONS" ||
+    (c.req.method === "POST" && READ_ONLY_POSTS.includes(c.req.path));
+  if (!reading) assertWorker(c.get("actor"));
   return next();
 });
 
