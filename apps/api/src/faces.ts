@@ -141,6 +141,17 @@ const storedImageExists = sql`exists (
   where a.sha256 = f.image_sha256 and a.file_policy = 'stored'
 )`;
 
+/** 確かめていない顔の数（メニューとダッシュボードの「やること」に出す。#222） */
+export async function countPendingFaces(db: Database): Promise<number> {
+  const { count } = await db
+    .selectFrom("face_detections as f")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("f.state", "=", "pending")
+    .where(sql<boolean>`${storedImageExists}`)
+    .executeTakeFirstOrThrow();
+  return Number(count);
+}
+
 const FACE_COLUMNS = [
   "f.id",
   "f.image_sha256",
@@ -417,14 +428,10 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     }
     const faces = await q.orderBy("f.created_at", "desc").orderBy("f.id").limit(limit).execute();
 
-    const { count } = await db
-      .selectFrom("face_detections as f")
-      .select((eb) => eb.fn.countAll<string>().as("count"))
-      .where("f.state", "=", "pending")
-      .where(sql<boolean>`${storedImageExists}`)
-      .executeTakeFirstOrThrow();
-
-    return c.json({ total_pending: Number(count), items: await describeFaces(db, faces) });
+    return c.json({
+      total_pending: await countPendingFaces(db),
+      items: await describeFaces(db, faces),
+    });
   });
 
   /**

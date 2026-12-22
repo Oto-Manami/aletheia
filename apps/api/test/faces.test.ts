@@ -114,6 +114,13 @@ describe("顔認識の候補", () => {
         await ctx.call("GET", "/faces/review"),
       );
       expect(review.total_pending).toBe(1);
+      // メニューの件数とダッシュボードの「やること」にも、確かめていない顔の数が出る（#222）
+      const counts = await json<{ faces: number }>(await ctx.call("GET", "/intake/counts"));
+      expect(counts.faces).toBe(1);
+      const dashboard = await json<{ tasks: { pending_faces: number } }>(
+        await ctx.call("GET", "/dashboard"),
+      );
+      expect(dashboard.tasks.pending_faces).toBe(1);
       expect(review.items[0]!.candidates[0]).toEqual({
         entity_id: d.person,
         label: "試験花子",

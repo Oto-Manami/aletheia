@@ -116,7 +116,7 @@ import {
 import { addImageHashes } from "./image-hash.ts";
 import { nudgeImageHashJob } from "./image-hash-job.ts";
 import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
-import { registerFaceRoutes } from "./faces.ts";
+import { countPendingFaces, registerFaceRoutes } from "./faces.ts";
 import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
 
@@ -556,6 +556,8 @@ export function createApp(
       triage: { blog: sum("triage", SOURCE_KINDS.blog), news: sum("triage", SOURCE_KINDS.news) },
       // 出来事の付いていない本人の画像（紐付けの画面。設計書 決定記録 0092）
       linking: await countUnlinkedImages(db),
+      // 確かめていない顔（顔認識の画面。#222）
+      faces: await countPendingFaces(db),
     });
   });
 

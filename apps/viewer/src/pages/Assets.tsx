@@ -1,4 +1,4 @@
-// アセットの一覧: 保存した画像などを新しい順に並べ、種類・情報源・写っている人で絞る
+// 素材の一覧（アセットの画面）: 保存した画像などを新しい順に並べ、種類・情報源・写っている人で絞る
 //
 // 画像は、保存した原本から作った縮めた画像を表示する（元のサイトが消えても見られる。保存した原本は保存先で開く）。
 // 同じファイルの重複（記録だけの素材）は出さない。参加者だけが見られる。
@@ -366,8 +366,8 @@ export function AssetsPage() {
   if (!viewer.isMember) {
     return (
       <section className="page narrow">
-        <h1 className="page-title">アセット</h1>
-        <p>アセットの一覧は、参加者として登録された人だけが見られます。</p>
+        <h1 className="page-title">素材</h1>
+        <p>素材の一覧は、参加者として登録された人だけが見られます。</p>
       </section>
     );
   }
@@ -412,7 +412,7 @@ export function AssetsPage() {
   return (
     <section className="page wide">
       <div className="page-head">
-        <h1 className="page-title">アセット</h1>
+        <h1 className="page-title">素材</h1>
         <p className="page-sub">
           承認して保存した画像・動画・ページです。保存した新しい順に並びます。押すと投稿を開きます。
         </p>
@@ -495,19 +495,19 @@ export function AssetsPage() {
       {first.status === "ready" && items.length === 0 && (
         <p className="quiet">
           {personId || channelId || type !== "image"
-            ? "条件に合うアセットはありません。絞り込みを外すと、ほかのものが見られます。"
+            ? "条件に合う素材はありません。絞り込みを外すと、ほかのものが見られます。"
             : "まだ保存した画像はありません。承認すると、ここに並びます。"}
         </p>
       )}
       {items.length > 0 &&
         (type === "webpage" ? (
-          <ul className="panel asset-pages" aria-label="アセット">
+          <ul className="panel asset-pages" aria-label="素材">
             {items.map((a) => (
               <PageRow key={a.id} asset={a} />
             ))}
           </ul>
         ) : (
-          <ul className="asset-grid" aria-label="アセット">
+          <ul className="asset-grid" aria-label="素材">
             {items.map((a) => {
               const at = images.findIndex((x) => x.id === a.id);
               const playable =

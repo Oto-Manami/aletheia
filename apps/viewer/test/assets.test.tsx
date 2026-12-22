@@ -1,4 +1,4 @@
-// アセットの一覧（デモ版の窓口で確かめる）。人物・投稿はすべて架空
+// 素材の一覧（アセットの画面。デモ版の窓口で確かめる）。人物・投稿はすべて架空
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -29,13 +29,13 @@ function open(viewer: Viewer = member, path = "/assets") {
   return { source, router };
 }
 
-const tiles = () => within(screen.getByRole("list", { name: "アセット" })).getAllByRole("listitem");
+const tiles = () => within(screen.getByRole("list", { name: "素材" })).getAllByRole("listitem");
 
 describe("アセットの一覧", () => {
   it("画像を並べ、押すと投稿を開ける。種類と情報源で絞れる", async () => {
     const user = userEvent.setup();
     const { router } = open();
-    await screen.findByRole("list", { name: "アセット" });
+    await screen.findByRole("list", { name: "素材" });
     const images = tiles().length;
     expect(images).toBeGreaterThan(0);
     for (const tile of tiles()) expect(tile.querySelector("img")).toBeTruthy();
@@ -58,7 +58,7 @@ describe("アセットの一覧", () => {
   it("原文（HTML）は、ページ 1 件を 1 行にして、題名・情報源・元のサイト・保存した日・大きさを出す", async () => {
     const user = userEvent.setup();
     const { router } = open(member, "/assets?type=webpage");
-    await screen.findByRole("list", { name: "アセット" });
+    await screen.findByRole("list", { name: "素材" });
     const rows = tiles();
     expect(rows.length).toBeGreaterThan(0);
     // 画像のタイルではなく、行の一覧
@@ -82,7 +82,7 @@ describe("アセットの一覧", () => {
   it("画像を押すと、その場で大きく開き、横に投稿・写っている人などの紐付きを出す。前後に移れ、Esc で閉じる", async () => {
     const user = userEvent.setup();
     open();
-    await screen.findByRole("list", { name: "アセット" });
+    await screen.findByRole("list", { name: "素材" });
     const zooms = screen.getAllByRole("button", { name: /の画像を大きく開く/ });
     expect(zooms.length).toBeGreaterThan(1);
 
@@ -107,10 +107,10 @@ describe("アセットの一覧", () => {
   it("参加者として登録されていない人には、一覧もメニューも出さない", async () => {
     open({ ...member, isMember: false });
     expect(
-      await screen.findByText("アセットの一覧は、参加者として登録された人だけが見られます。"),
+      await screen.findByText("素材の一覧は、参加者として登録された人だけが見られます。"),
     ).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "画面" });
-    expect(within(nav).queryByRole("link", { name: "アセット" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "素材" })).toBeNull();
   });
 });
 
