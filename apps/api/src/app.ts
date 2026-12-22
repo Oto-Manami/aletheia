@@ -23,6 +23,7 @@
 // | POST     | /intake/:id/restore       | 言及なしを取り消して振り分け待ちへ |
 // | POST     | /resolve                  | URL から情報源と外部 ID を判定する |
 // | POST     | /resolve/sender           | 発信者・出どころの表記から情報源を探す（決定記録 0067・0073） |
+// | GET      | /assets・/assets/options  | 素材の一覧と、絞り込みの選択肢（asset-list.ts。Issue #221） |
 // | POST     | /assets/:id/remove        | 要らない素材を外す（assets.ts）     |
 // | GET      | /assets/:id/thumbnail     | 素材の縮めた画像（一覧用。保存した原本から作る） |
 // | GET      | /assets/:id/thumbnail-url | 縮めた画像の期限つきの URL（置き場が R2 のとき。決定記録 0086） |
@@ -85,6 +86,7 @@ import {
   writesNeedWorker,
 } from "./auth.ts";
 import { registerArticleRoutes } from "./articles.ts";
+import { registerAssetListRoutes } from "./asset-list.ts";
 import { registerAssetRoutes, removeSeparateThumbnails } from "./assets.ts";
 import { serial } from "./serial.ts";
 import { matchSender, matchUrl } from "./urls.ts";
@@ -356,6 +358,7 @@ export function createApp(
   registerParticipationRoutes(app, db);
   registerWorkGroupingRoutes(app, db);
   registerSongRoutes(app, db);
+  registerAssetListRoutes(app, db);
   registerAssetRoutes(app, db, files, options.thumbnailFiles, options.thumbnailCache);
 
   /** 承認済みの投稿のファイルの保存をやり直す（承認の後に保存できなかったもの。仮置きの場所に残っていれば移す） */

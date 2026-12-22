@@ -38,6 +38,7 @@ import {
   type ArchiveSource,
   type AssetCard,
   type AssetFilter,
+  type AssetOptions,
   type Dashboard,
   type Decision,
   type DiscardedItem,
@@ -847,20 +848,34 @@ export class DemoSource implements ArchiveSource {
   async listAssets(
     filter: AssetFilter,
     page: { offset: number; limit: number },
-  ): Promise<{ items: AssetCard[]; hasMore: boolean }> {
+  ): Promise<{ items: AssetCard[]; hasMore: boolean; total: number }> {
     await this.delay();
     const type = filter.mediaType ?? "image";
-    // デモ版では、投稿の「写っている」紐付けで人を絞る（本番はアセットごとの紐付け）
+    // デモ版では、投稿の紐付け（写っている人・撮影した人・出来事）で絞る（本番は素材ごとの紐付けも見る）
+    const family = filter.eventId ? new Set(this.events.familyOf(filter.eventId)) : null;
+    const linked = (p: PostView, role: string | null, ids: ReadonlySet<string>) =>
+      p.links.some((l) => (role === null || l.role === role) && ids.has(l.target.id));
+    const sortKey = (p: PostView) => `${demoPublishedOn(p) ?? ""}|${p.publishedAt ?? ""}`;
+    const sort = filter.sort ?? "published_desc";
     const all = this.posts
       .filter((p) => !filter.channelId || p.channelName === filter.channelId)
+      .filter((p) => !filter.personId || linked(p, "appears", new Set([filter.personId])))
       .filter(
         (p) =>
-          !filter.personId ||
-          p.links.some((l) => l.role === "appears" && l.target.id === filter.personId),
+          !filter.photographerId || linked(p, "photographer", new Set([filter.photographerId])),
+      )
+      .filter((p) => !family || linked(p, null, family))
+      .filter((p) => filter.year === undefined || inMonth(p, filter.year, filter.month))
+      .sort((a, b) =>
+        sort === "saved_desc"
+          ? (b.capturedAt ?? "").localeCompare(a.capturedAt ?? "")
+          : sort === "published_asc"
+            ? sortKey(a).localeCompare(sortKey(b))
+            : sortKey(b).localeCompare(sortKey(a)),
       )
       .flatMap((p) =>
         p.assets
-          .filter((a) => type === "all" || a.mediaType === type)
+          .filter((a) => (type === "all" ? a.mediaType !== "text" : a.mediaType === type))
           .map((a): AssetCard => ({
             id: a.id,
             postId: p.id,
@@ -868,6 +883,7 @@ export class DemoSource implements ArchiveSource {
             channelName: p.channelName,
             publishedAt: p.publishedAt,
             publishedDate: p.publishedDate,
+            publishedDatePrecision: p.publishedDatePrecision,
             mediaType: a.mediaType,
             title: a.title,
             imageUrl: a.mediaType === "image" ? a.previewUrl : null,
@@ -878,15 +894,39 @@ export class DemoSource implements ArchiveSource {
             hasPoster: false,
             durationMs: null,
           })),
-      )
-      .sort((a, b) =>
-        (b.publishedAt ?? b.publishedDate ?? "").localeCompare(
-          a.publishedAt ?? a.publishedDate ?? "",
-        ),
       );
     return {
       items: all.slice(page.offset, page.offset + page.limit),
       hasMore: all.length > page.offset + page.limit,
+      total: all.length,
+    };
+  }
+
+  async assetOptions(mediaType: string): Promise<AssetOptions> {
+    await this.delay();
+    const posts = this.posts.filter((p) =>
+      p.assets.some((a) =>
+        mediaType === "all" ? a.mediaType !== "text" : a.mediaType === mediaType,
+      ),
+    );
+    const photographers = new Map<string, RefLabel>();
+    for (const p of posts) {
+      for (const l of p.links)
+        if (l.role === "photographer") photographers.set(l.target.id, l.target);
+    }
+    const years = new Map<number, Set<number>>();
+    for (const p of posts) {
+      const on = demoPublishedOn(p);
+      if (!on) continue;
+      const set = years.get(Number(on.slice(0, 4))) ?? new Set<number>();
+      if (p.publishedAt || p.publishedDatePrecision !== "year") set.add(Number(on.slice(5, 7)));
+      years.set(Number(on.slice(0, 4)), set);
+    }
+    return {
+      photographers: [...photographers.values()].sort((a, b) => a.label.localeCompare(b.label)),
+      years: [...years]
+        .sort(([a], [b]) => b - a)
+        .map(([year, set]) => ({ year, months: [...set].sort((a, b) => a - b) })),
     };
   }
 
@@ -1678,4 +1718,22 @@ export class DemoSource implements ArchiveSource {
     await this.delay();
     return this.events.subjects();
   }
+}
+
+/** 投稿の日付（JST の暦日。本番の posts.published_on と同じ） */
+function demoPublishedOn(p: PostView): string | null {
+  if (p.publishedDate) return p.publishedDate;
+  if (!p.publishedAt) return null;
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(
+    new Date(p.publishedAt),
+  );
+}
+
+/** 投稿の日付がその年（月）か。年だけの日付は、月で絞ると出さない */
+function inMonth(p: PostView, year: number, month: number | undefined): boolean {
+  const on = demoPublishedOn(p);
+  if (!on || Number(on.slice(0, 4)) !== year) return false;
+  if (month === undefined) return true;
+  if (!p.publishedAt && p.publishedDatePrecision === "year") return false;
+  return Number(on.slice(5, 7)) === month;
 }

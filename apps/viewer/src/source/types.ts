@@ -255,6 +255,8 @@ export interface AssetCard {
   /** 投稿の日時（または日付） */
   publishedAt: string | null;
   publishedDate: string | null;
+  /** 日付の精度（年だけ・月まで） */
+  publishedDatePrecision?: string | null;
   mediaType: string;
   title: string | null;
   /**
@@ -276,14 +278,32 @@ export interface AssetCard {
   durationMs: number | null;
 }
 
+/** 素材の一覧の並べ方（Issue #221）。既定は投稿の新しい順 */
+export type AssetSort = "published_desc" | "published_asc" | "saved_desc";
+
 export interface AssetFilter {
-  /** 種類（image など）。all ですべて。既定は image */
+  /** 種類（image など）。all ですべて（本文を除く）。既定は image */
   mediaType?: string;
   channelId?: string;
   /** 写っている人（appears で紐付いた人物） */
   personId?: string;
+  /** 撮影した人（photographer で紐付いた人物。決定記録 0064・0089） */
+  photographerId?: string;
   /** 連載・企画（series で紐付いたシリーズ。決定記録 0064） */
   seriesId?: string;
+  /** 出来事（日程を持つまとまりは、その日程に紐付いたものも含める） */
+  eventId?: string;
+  /** 投稿の日付（JST）の年・月。月は年と一緒に使う */
+  year?: number;
+  month?: number;
+  sort?: AssetSort;
+}
+
+/** 素材の一覧の絞り込みの選択肢（その種類の素材があるものだけ） */
+export interface AssetOptions {
+  photographers: RefLabel[];
+  /** 素材のある年（新しい順）と、その年の月（年だけの日付の素材は月に数えない） */
+  years: { year: number; months: number[] }[];
 }
 
 export interface PostView {
@@ -1417,11 +1437,15 @@ export interface ArchiveSource {
   getPostEdit(postId: string): Promise<PostEdit>;
   /** 直した下書きを保存する（違いだけを反映する。開いた後にほかで変わっていたら断る） */
   savePostEdit(postId: string, draft: DraftInput, basedOn: string): Promise<void>;
-  /** アセットの一覧（保存した新しい順。同じファイルの重複は除く）。offset から limit 件 */
+  /**
+   * 素材の一覧（既定は投稿の新しい順。同じファイルの重複は除く）。offset から limit 件と、条件に合う全部の件数
+   */
   listAssets(
     filter: AssetFilter,
     page: { offset: number; limit: number },
-  ): Promise<{ items: AssetCard[]; hasMore: boolean }>;
+  ): Promise<{ items: AssetCard[]; hasMore: boolean; total: number }>;
+  /** 素材の一覧の絞り込みの選択肢（撮影した人・年月） */
+  assetOptions(mediaType: string): Promise<AssetOptions>;
   /** 情報源の一覧（絞り込みの選択肢） */
   listChannels(): Promise<{ id: string; name: string }[]>;
   /** メニューに出す件数（承認待ち、ブログ・ニュースの振り分け待ち。決定記録 0038）。1 回で数える */

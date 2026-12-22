@@ -276,6 +276,11 @@ export class DemoEvents {
     );
   }
 
+  /** 出来事と、その下の出来事（日程など）の ID（素材の一覧を出来事で絞るとき。Issue #221） */
+  familyOf(id: string): string[] {
+    return [id, ...this.events.filter((e) => e.parentId === id).map((e) => e.id)];
+  }
+
   /** 日程か（親がライブ・ミーグリ・イベントで、自分は番組の回でない。決定記録 0034） */
   private isSchedule(e: EventDetail): boolean {
     if (!e.parentId || e.kind === "episode") return false;
