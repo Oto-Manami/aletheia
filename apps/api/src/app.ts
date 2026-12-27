@@ -44,6 +44,7 @@
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
+// | POST     | /images/lookup            | 画像を渡して、似た保存済みの画像を探す（image-lookup.ts。閲覧者も使える。Issue #226） |
 
 import type { Database } from "@aletheia/db/client";
 import {
@@ -123,6 +124,7 @@ import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { countPendingFaces, registerFaceRoutes } from "./faces.ts";
 import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
+import { registerImageLookupRoutes } from "./image-lookup.ts";
 
 const uuid = z.uuid();
 
@@ -348,6 +350,7 @@ export function createApp(
   // （決定記録 0032）
   app.use("*", requireMember(db, auth), writesNeedWorker);
   registerSimilarRoutes(app, db);
+  registerImageLookupRoutes(app, db);
   registerFaceRoutes(app, db);
   registerLinkingRoutes(app, db);
   registerEventRoutes(app, db);
