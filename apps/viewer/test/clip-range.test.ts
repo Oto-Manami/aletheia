@@ -52,8 +52,8 @@ describe("切り抜きの範囲", () => {
     const clip = (appearanceId: string, endMs: number) => ({ appearanceId, endMs }) as VideoClip;
     expect(initialRange(a, [])).toEqual(range(0, 40));
     expect(initialRange(a, [clip("a", 15_000), clip("b", 30_000)])).toEqual(range(15, 40));
-    // 最後まで残してあれば、出番の全体に戻す
-    expect(initialRange(a, [clip("a", 40_000)])).toEqual(range(0, 40));
+    // 最後まで残してあれば、同じ範囲を 2 度残さないように空にする
+    expect(initialRange(a, [clip("a", 40_000)])).toBeNull();
   });
 
   it("時刻と長さの表し方", () => {

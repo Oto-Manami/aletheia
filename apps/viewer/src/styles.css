@@ -7635,6 +7635,13 @@ button.participation {
 .clip-side-clip > .button {
   flex: none;
 }
+/* キーの無い端末では、キーの印を出さない */
+@media (hover: none) {
+  .clip-editor kbd,
+  .clip-editor .shortcut-hint {
+    display: none;
+  }
+}
 @media (max-width: 1023px) {
   .clip-editor-main {
     grid-template-columns: minmax(0, 1fr);

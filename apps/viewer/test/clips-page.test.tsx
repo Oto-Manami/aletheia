@@ -145,6 +145,18 @@ describe("切り抜きを決める画面", () => {
     );
   });
 
+  it("出番の最後まで残したら、同じ範囲を続けて残せない", async () => {
+    const { source } = open(`/clips/${PROGRAM}`);
+    await screen.findByRole("heading", { name: "出番 1 / 3" });
+    fireEvent.keyDown(window, { key: "c" });
+    expect(await screen.findByText(/続きの範囲を選んでください/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^残す/ }).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(window, { key: "a" });
+    fireEvent.keyDown(window, { key: "r" });
+    await screen.findByRole("heading", { name: "出番 2 / 3" });
+    expect((await source.getVideo(PROGRAM)).clipList).toHaveLength(1);
+  });
+
   it("決めた出番を決め直すと、残した切り抜きも消える（確かめてから）", async () => {
     const user = userEvent.setup();
     const { source } = open(`/clips/${PROGRAM}`);

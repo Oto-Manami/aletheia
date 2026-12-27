@@ -74,11 +74,14 @@ export function nudge(
   return moved.endMs - moved.startMs >= MIN_CLIP_MS ? moved : range;
 }
 
-/** 出番を選んだときの初めの範囲。前に途中まで残していれば、その続きから */
-export function initialRange(a: VideoAppearance, clips: readonly VideoClip[]): ClipRange {
+/**
+ * 出番を選んだときの初めの範囲。前に途中まで残していれば、その続きから。最後まで残してあれば null
+ * （同じ範囲を 2 度残さないように、自分で選んでもらう）
+ */
+export function initialRange(a: VideoAppearance, clips: readonly VideoClip[]): ClipRange | null {
   const done = clips.filter((c) => c.appearanceId === a.id).map((c) => c.endMs);
   const from = Math.max(a.startMs, ...done);
-  return { startMs: a.endMs - from >= MIN_CLIP_MS ? from : a.startMs, endMs: a.endMs };
+  return a.endMs - from >= MIN_CLIP_MS ? { startMs: from, endMs: a.endMs } : null;
 }
 
 /** 次に決める出番: fromMs より後の決めていない出番。無ければ、最初の決めていない出番 */
