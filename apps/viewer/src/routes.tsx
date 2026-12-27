@@ -12,6 +12,8 @@ function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
 
 const pages = {
   assets: () => import("./pages/Assets.tsx"),
+  clips: () => import("./pages/Clips.tsx"),
+  clipEditor: () => import("./pages/ClipEditor.tsx"),
   dashboard: () => import("./pages/Dashboard.tsx"),
   duplicates: () => import("./pages/Duplicates.tsx"),
   events: () => import("./pages/Events.tsx"),
@@ -34,6 +36,8 @@ const pages = {
   works: () => import("./pages/Works.tsx"),
 };
 const AssetsPage = page(pages.assets, "AssetsPage");
+const ClipsPage = page(pages.clips, "ClipsPage");
+const ClipEditorPage = page(pages.clipEditor, "ClipEditorPage");
 const DashboardPage = page(pages.dashboard, "DashboardPage");
 const DuplicatesPage = page(pages.duplicates, "DuplicatesPage");
 const EventsPage = page(pages.events, "EventsPage");
@@ -126,6 +130,9 @@ export const routes: RouteObject[] = [
       { path: "dashboard", element: <DashboardPage /> },
       { path: "duplicates", element: <DuplicatesPage /> },
       { path: "faces", element: <FacesPage /> },
+      // 切り抜き: 動画の出番を確かめ、残す範囲を決める（設計書 決定記録 0097）
+      { path: "clips", element: <ClipsPage /> },
+      { path: "clips/:sha256", element: <ClipEditorPage /> },
       {
         // 紐付け: 出来事の付いていない画像を出来事に付ける（設計書 決定記録 0092）
         path: "linking",

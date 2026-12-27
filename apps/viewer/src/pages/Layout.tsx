@@ -10,6 +10,7 @@ import {
   Music,
   Newspaper,
   ScanFace,
+  Scissors,
   Search,
   Settings,
   Tv,
@@ -88,6 +89,7 @@ export function Layout() {
     counts.status === "ready" && counts.data ? counts.data.triage[route] : 0;
   const linkingCount = counts.status === "ready" && counts.data ? (counts.data.linking ?? 0) : 0;
   const facesCount = counts.status === "ready" && counts.data ? (counts.data.faces ?? 0) : 0;
+  const videosCount = counts.status === "ready" && counts.data ? (counts.data.videos ?? 0) : 0;
   const close = () => setMenuOpen(false);
 
   return (
@@ -155,6 +157,15 @@ export function Layout() {
                 {facesCount > 0 && (
                   <span className="count" aria-label={`確かめていない顔 ${facesCount} 件`}>
                     {facesCount}
+                  </span>
+                )}
+              </NavLink>
+              <NavLink to="/clips" className="nav-item" onClick={close}>
+                <Scissors size={16} aria-hidden="true" />
+                切り抜き
+                {videosCount > 0 && (
+                  <span className="count" aria-label={`出番を決めていない動画 ${videosCount} 本`}>
+                    {videosCount}
                   </span>
                 )}
               </NavLink>

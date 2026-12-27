@@ -22,6 +22,7 @@ import { hasOnlyAuthor } from "./tags.ts";
 import { draftTitle, draftWarnings, reviewReasons, untaggedImages } from "./summarize.ts";
 import { DemoEvents } from "./demo-events.ts";
 import { DemoLinking } from "./demo-linking.ts";
+import { DemoVideos } from "./demo-videos.ts";
 import type { EpisodeRow } from "./regular.ts";
 import {
   byNewest,
@@ -87,6 +88,11 @@ import {
   type TriageMentionFilter,
   type TriageSort,
   type TriageSource,
+  type VideoClipCard,
+  type VideoDecision,
+  type VideoDetail,
+  type VideoList,
+  type VideoView,
 } from "./types.ts";
 
 function escapeHtml(s: string): string {
@@ -596,6 +602,7 @@ export class DemoSource implements ArchiveSource {
         similarImages: { count: this.duplicates.length, unhashed: 0 },
         unlinkedImages: this.linking.count(),
         pendingFaces: this.faces.length,
+        openVideos: this.videos.todoCount(),
       },
       data: {
         posts: [...byChannel].map(([name, count]) => ({ channelId: name, name, kind: "", count })),
@@ -635,7 +642,60 @@ export class DemoSource implements ArchiveSource {
       triage: { blog: this.triage.length - news, news },
       linking: this.linking.count(),
       faces: this.faces.length,
+      videos: this.videos.todoCount(),
     };
+  }
+
+  /** 見本の動画の出番と切り抜き（架空。決定記録 0097） */
+  readonly videos = new DemoVideos();
+
+  async listVideos(view: VideoView, offset = 0): Promise<VideoList> {
+    await this.delay();
+    return this.videos.list(view, offset);
+  }
+
+  async getVideo(sha256: string): Promise<VideoDetail> {
+    await this.delay();
+    return this.videos.get(sha256);
+  }
+
+  async reviewVideos(sha256s: string[], decision: "needed" | "not_needed"): Promise<void> {
+    await this.delay();
+    this.videos.review(sha256s, decision);
+  }
+
+  async decideVideo(sha256: string, decision: VideoDecision): Promise<string | null> {
+    await this.delay();
+    return this.videos.decide(sha256, decision);
+  }
+
+  async undoAppearance(id: string): Promise<void> {
+    await this.delay();
+    this.videos.undo(id);
+  }
+
+  async listVideoClips(offset = 0): Promise<{ total: number; items: VideoClipCard[] }> {
+    await this.delay();
+    return this.videos.clips(offset);
+  }
+
+  async updateVideoClip(
+    id: string,
+    clip: { startMs: number; endMs: number; memo: string },
+  ): Promise<void> {
+    await this.delay();
+    this.videos.updateClip(id, clip);
+  }
+
+  async removeVideoClip(id: string): Promise<void> {
+    await this.delay();
+    this.videos.removeClip(id);
+  }
+
+  async sceneSheet(sha256: string): Promise<{ url: string; release: () => void } | null> {
+    await this.delay();
+    const url = this.videos.sheet(sha256);
+    return url ? { url, release: () => {} } : null;
   }
 
   async listLinking(query: LinkingQuery): Promise<LinkingList> {

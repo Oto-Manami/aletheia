@@ -142,6 +142,126 @@ export interface FaceStats {
   }[];
 }
 
+// ---------------------------------------------------------------------------
+// 動画の出番と切り抜き（設計書 決定記録 0096・0097）。時刻は動画の始まりからのミリ秒
+// ---------------------------------------------------------------------------
+
+/** 一覧のどこに出すか: これから・済み・切り抜き対象外・調べ待ち */
+export type VideoView = "todo" | "finished" | "excluded" | "waiting";
+
+export interface VideoSummary {
+  /** ファイルの中身の SHA-256（動画を指す） */
+  sha256: string;
+  assetId: string;
+  postId: string | null;
+  title: string | null;
+  publishedOn: string | null;
+  channelName: string | null;
+  durationMs: number | null;
+  view: VideoView;
+  /** 夜の処理で調べた結果（まだなら null） */
+  scan: { state: "done" | "failed"; error: string | null; scannedAt: string } | null;
+  /** 本人の出番の数と、まだ決めていない数、映っていた長さ */
+  appearances: number;
+  pending: number;
+  presenceMs: number;
+  clips: number;
+  /** 対象外の理由: 人が決めた・短いので規則で */
+  excludedBy: "human" | "rule" | null;
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+}
+
+export interface VideoList {
+  counts: Record<VideoView | "clips", number>;
+  lastScannedAt: string | null;
+  /** これより短い動画は、規則で対象外になる */
+  shortVideoMs: number;
+  items: VideoSummary[];
+}
+
+/** 場面（カットからカットまで。長いカットは途中で分けてある） */
+export interface VideoScene {
+  startMs: number;
+  endMs: number;
+  /** 映っている人の候補の名前 */
+  people: string[];
+}
+
+/** 場面の小さい画像を、時刻の順に左上から並べた画像 */
+export interface SceneSheet {
+  columns: number;
+  count: number;
+  tileWidth: number;
+  tileHeight: number;
+}
+
+/** 出番: 本人が続けて映っている区間 */
+export interface VideoAppearance {
+  id: string;
+  label: string;
+  startMs: number;
+  endMs: number;
+  presenceMs: number;
+  score: number;
+  closeup: boolean;
+  /** pending まだ・kept 残した・dismissed 見送った・rejected 本人ではない */
+  state: "pending" | "kept" | "dismissed" | "rejected";
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+}
+
+/** 切り抜き: 残すと決めた範囲 */
+export interface VideoClip {
+  id: string;
+  /** 元になった出番（自分で範囲を選んだものは null） */
+  appearanceId: string | null;
+  startMs: number;
+  endMs: number;
+  memo: string | null;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+export interface VideoDetail extends VideoSummary {
+  people: { label: string; presenceMs: number }[];
+  scenes: VideoScene[];
+  chapters: { startMs: number; endMs: number }[];
+  sheets: SceneSheet[];
+  /** 場面の画像の版（調べ直すと変わる） */
+  sheetsVersion: string | null;
+  appearanceList: VideoAppearance[];
+  clipList: VideoClip[];
+  /** 次に決める動画 */
+  nextTodo: string | null;
+}
+
+/** 残した切り抜きの一覧の 1 件 */
+export interface VideoClipCard extends VideoClip {
+  sha256: string;
+  assetId: string | null;
+  postId: string | null;
+  title: string | null;
+  publishedOn: string | null;
+  channelName: string | null;
+  /** 場面の小さい画像の中の場所（無ければ null） */
+  tile: (SceneSheet & { sheet: number; index: number }) | null;
+  sheetsVersion: string | null;
+}
+
+/** 出番の決め方。appearanceId を省いた keep は、自分で選んだ範囲 */
+export type VideoDecision =
+  | {
+      action: "keep";
+      appearanceId?: string;
+      startMs: number;
+      endMs: number;
+      memo?: string;
+      /** 同じ出番から、続けてもう 1 本残す */
+      more?: boolean;
+    }
+  | { action: "dismiss" | "reject"; appearanceId: string };
+
 /** 情報源の種類ごとの下書きの件数 */
 export interface IntakeKindCount {
   kind: string;
@@ -506,6 +626,8 @@ export interface MenuCounts {
   linking?: number;
   /** 確かめていない顔（顔認識の画面） */
   faces?: number;
+  /** 出番を決めていない動画（切り抜きの画面。決定記録 0097） */
+  videos?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,6 +1327,8 @@ export interface Dashboard {
     unlinkedImages?: number | null;
     /** 確かめていない顔（顔認識の画面） */
     pendingFaces?: number;
+    /** 出番を決めていない動画（切り抜きの画面。決定記録 0097） */
+    openVideos?: number;
     /** 似た画像の「重複の疑い」の組の数と、見た目のハッシュをまだ計算していない保存済みの画像の数（決定記録 0069） */
     similarImages: { count: number; unhashed: number };
   } | null;
@@ -1397,6 +1521,29 @@ export interface ArchiveSource {
   }): Promise<FaceDecidedItem[]>;
   /** 判定を取り消し、確かめていない顔に戻す */
   undoFace?(id: string): Promise<void>;
+  /** 切り抜き: 動画の一覧（50 件ずつ）と件数（決定記録 0097） */
+  listVideos?(view: VideoView, offset?: number): Promise<VideoList>;
+  /** 切り抜き: 動画 1 本の場面・出番・切り抜き */
+  getVideo?(sha256: string): Promise<VideoDetail>;
+  /** 切り抜き対象外にする（not_needed）・切り抜く方に戻す（needed）。まとめて */
+  reviewVideos?(sha256s: string[], decision: "needed" | "not_needed"): Promise<void>;
+  /** 出番を決める。残したときは切り抜きの ID を返す */
+  decideVideo?(sha256: string, decision: VideoDecision): Promise<string | null>;
+  /** 出番の判断を取り消す（その出番から残した切り抜きも消える） */
+  undoAppearance?(id: string): Promise<void>;
+  /** 残した切り抜き（新しい順、50 件ずつ）と全部の数 */
+  listVideoClips?(offset?: number): Promise<{ total: number; items: VideoClipCard[] }>;
+  updateVideoClip?(
+    id: string,
+    clip: { startMs: number; endMs: number; memo: string },
+  ): Promise<void>;
+  removeVideoClip?(id: string): Promise<void>;
+  /** 場面の小さい画像を並べた画像。読めなければ null */
+  sceneSheet?(
+    sha256: string,
+    sheet: number,
+    version: string | null,
+  ): Promise<{ url: string; release: () => void } | null>;
   /** 紐付け: 出来事の付いていない画像のある記事の一覧（決定記録 0092） */
   listLinking?(query: LinkingQuery): Promise<LinkingList>;
   /** 紐付け: 記事の画像と、出来事の候補 */
@@ -1426,7 +1573,10 @@ export interface ArchiveSource {
    * 使い終わったら release を呼ぶ。無ければ、AssetCard.imageUrl を使う（デモ版）
    */
   assetThumbnail?(assetId: string): Promise<{ url: string; release: () => void } | null>;
-  /** 動画・音声の素材の原本を読み、再生する URL を返す（大きすぎるものは SourceError の 413） */
+  /**
+   * 動画・音声の素材の原本を再生する URL を返す。API が期限つきの住所を渡せれば、必要な所だけ読む
+   * （決定記録 0097）。渡せなければ丸ごと読む（大きすぎるものは SourceError の 413）
+   */
   assetMedia?(assetId: string): Promise<{ url: string; release: () => void }>;
   /**
    * 素材に紐付いているもの（アセットの画面で画像を開いたときに横に出す）。asset は素材から（写っている人・出来事など）、

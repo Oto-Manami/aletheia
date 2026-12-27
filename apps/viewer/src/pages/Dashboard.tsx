@@ -123,6 +123,15 @@ function Tasks({ tasks }: { tasks: NonNullable<Dashboard["tasks"]> }) {
             note="顔認識の画面で、写っている人の候補を確かめられます"
           />
         )}
+        {tasks.openVideos !== undefined && (
+          <Task
+            title="出番を決めていない動画"
+            count={tasks.openVideos}
+            unit="本"
+            to="/clips"
+            note="切り抜きの画面で、動画から残す所を選べます"
+          />
+        )}
         {tasks.unlinkedImages !== null && tasks.unlinkedImages !== undefined && (
           <Task
             title="出来事の付いていない本人の画像"
