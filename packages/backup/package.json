@@ -13,11 +13,11 @@
   "dependencies": {
     "@aletheia/storage": "workspace:*",
     "pg": "^8.23.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@aletheia/db": "workspace:*",
     "@types/pg": "^8.23.1",
-    "vitest": "^5.0.4"
+    "vitest": "^5.1.2"
   }
 }
