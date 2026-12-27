@@ -988,6 +988,7 @@ export class LiveSource implements ArchiveSource {
         episodes_without_work?: { count: number; events: Ev[] };
         similar_images?: { count: number; unhashed: number };
         unlinked_images?: number | null;
+        pending_faces?: number;
       };
       data: {
         posts: { channel_id: string; name: string; kind: string; count: number }[];
@@ -1046,6 +1047,7 @@ export class LiveSource implements ArchiveSource {
         },
         similarImages: t.similar_images ?? { count: 0, unhashed: 0 },
         unlinkedImages: t.unlinked_images ?? null,
+        pendingFaces: t.pending_faces ?? 0,
       },
       data: {
         posts: r.data.posts.map((p) => ({

@@ -87,6 +87,7 @@ export function Layout() {
   const triageCount = (route: TriageRoute) =>
     counts.status === "ready" && counts.data ? counts.data.triage[route] : 0;
   const linkingCount = counts.status === "ready" && counts.data ? (counts.data.linking ?? 0) : 0;
+  const facesCount = counts.status === "ready" && counts.data ? (counts.data.faces ?? 0) : 0;
   const close = () => setMenuOpen(false);
 
   return (
@@ -119,83 +120,99 @@ export function Layout() {
             </NavLink>
           )}
           {viewer.canWork && (
-            <NavLink to="/intake" className="nav-item" onClick={close}>
-              <Inbox size={16} aria-hidden="true" />
-              承認
-              {pendingCount !== null && pendingCount > 0 && (
-                <span className="count" aria-label={`承認待ち ${pendingCount} 件`}>
-                  {pendingCount}
-                </span>
-              )}
-            </NavLink>
+            // 作業（件数の出る画面）と、見る画面を分ける（#222）
+            <div className="nav-group" role="group" aria-labelledby="nav-work">
+              <p className="nav-heading" id="nav-work">
+                作業
+              </p>
+              <NavLink to="/intake" className="nav-item" onClick={close}>
+                <Inbox size={16} aria-hidden="true" />
+                承認
+                {pendingCount !== null && pendingCount > 0 && (
+                  <span className="count" aria-label={`承認待ち ${pendingCount} 件`}>
+                    {pendingCount}
+                  </span>
+                )}
+              </NavLink>
+              {(["blog", "news"] as const).map((route) => {
+                const count = triageCount(route);
+                const Icon = route === "news" ? Newspaper : Filter;
+                return (
+                  <NavLink key={route} to={`/triage/${route}`} className="nav-item" onClick={close}>
+                    <Icon size={16} aria-hidden="true" />
+                    {TRIAGE_ROUTES[route].nav}
+                    {count > 0 && (
+                      <span className="count" aria-label={`振り分け待ち ${count} 件`}>
+                        {count}
+                      </span>
+                    )}
+                  </NavLink>
+                );
+              })}
+              <NavLink to="/faces" className="nav-item" onClick={close}>
+                <ScanFace size={16} aria-hidden="true" />
+                顔認識
+                {facesCount > 0 && (
+                  <span className="count" aria-label={`確かめていない顔 ${facesCount} 件`}>
+                    {facesCount}
+                  </span>
+                )}
+              </NavLink>
+              <NavLink to="/linking" className="nav-item" onClick={close}>
+                <Link2 size={16} aria-hidden="true" />
+                紐付け
+                {linkingCount > 0 && (
+                  <span
+                    className="count"
+                    aria-label={`出来事の付いていない画像 ${linkingCount} 枚`}
+                  >
+                    {linkingCount}
+                  </span>
+                )}
+              </NavLink>
+            </div>
           )}
-          {viewer.canWork &&
-            (["blog", "news"] as const).map((route) => {
-              const count = triageCount(route);
-              const Icon = route === "news" ? Newspaper : Filter;
-              return (
-                <NavLink key={route} to={`/triage/${route}`} className="nav-item" onClick={close}>
-                  <Icon size={16} aria-hidden="true" />
-                  {TRIAGE_ROUTES[route].nav}
-                  {count > 0 && (
-                    <span className="count" aria-label={`振り分け待ち ${count} 件`}>
-                      {count}
-                    </span>
-                  )}
-                </NavLink>
-              );
-            })}
-          {viewer.canWork && (
-            <NavLink to="/faces" className="nav-item" onClick={close}>
-              <ScanFace size={16} aria-hidden="true" />
-              顔認識
+          <div className="nav-group" role="group" aria-labelledby="nav-browse">
+            {viewer.canWork && (
+              <p className="nav-heading" id="nav-browse">
+                見る
+              </p>
+            )}
+            {viewer.isMember && (
+              <NavLink to="/people" className="nav-item" onClick={close}>
+                <Users size={16} aria-hidden="true" />
+                人物
+              </NavLink>
+            )}
+            {viewer.isMember && (
+              <NavLink to="/events" className="nav-item" onClick={close}>
+                <CalendarDays size={16} aria-hidden="true" />
+                出来事
+              </NavLink>
+            )}
+            {viewer.isMember && (
+              <NavLink to="/songs" className="nav-item" onClick={close}>
+                <Music size={16} aria-hidden="true" />
+                楽曲
+              </NavLink>
+            )}
+            {viewer.isMember && (
+              <NavLink to="/works" className="nav-item" onClick={close}>
+                <Tv size={16} aria-hidden="true" />
+                作品
+              </NavLink>
+            )}
+            {viewer.isMember && (
+              <NavLink to="/assets" className="nav-item" onClick={close}>
+                <Images size={16} aria-hidden="true" />
+                素材
+              </NavLink>
+            )}
+            <NavLink to="/search" className="nav-item" onClick={close}>
+              <Search size={16} aria-hidden="true" />
+              検索
             </NavLink>
-          )}
-          {viewer.canWork && (
-            <NavLink to="/linking" className="nav-item" onClick={close}>
-              <Link2 size={16} aria-hidden="true" />
-              紐付け
-              {linkingCount > 0 && (
-                <span className="count" aria-label={`出来事の付いていない画像 ${linkingCount} 枚`}>
-                  {linkingCount}
-                </span>
-              )}
-            </NavLink>
-          )}
-          {viewer.isMember && (
-            <NavLink to="/people" className="nav-item" onClick={close}>
-              <Users size={16} aria-hidden="true" />
-              人物
-            </NavLink>
-          )}
-          {viewer.isMember && (
-            <NavLink to="/events" className="nav-item" onClick={close}>
-              <CalendarDays size={16} aria-hidden="true" />
-              出来事
-            </NavLink>
-          )}
-          {viewer.isMember && (
-            <NavLink to="/songs" className="nav-item" onClick={close}>
-              <Music size={16} aria-hidden="true" />
-              楽曲
-            </NavLink>
-          )}
-          {viewer.isMember && (
-            <NavLink to="/works" className="nav-item" onClick={close}>
-              <Tv size={16} aria-hidden="true" />
-              作品
-            </NavLink>
-          )}
-          {viewer.isMember && (
-            <NavLink to="/assets" className="nav-item" onClick={close}>
-              <Images size={16} aria-hidden="true" />
-              アセット
-            </NavLink>
-          )}
-          <NavLink to="/search" className="nav-item" onClick={close}>
-            <Search size={16} aria-hidden="true" />
-            検索
-          </NavLink>
+          </div>
         </nav>
         <div className="sidebar-foot">
           <span className="user-name">{viewer.name}</span>

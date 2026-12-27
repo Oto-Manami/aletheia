@@ -757,7 +757,7 @@ function PersonPage({ id }: { id: string }) {
             {v.counts.appears > 0 && (
               <>
                 {" "}
-                <Link to={`/assets?person=${v.person.id}`}>アセットで見る</Link>
+                <Link to={`/assets?person=${v.person.id}`}>素材で見る</Link>
               </>
             )}
           </span>

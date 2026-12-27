@@ -509,6 +509,17 @@ select:disabled {
   padding: 12px 8px;
 }
 
+/* メニューのまとまり（作業・見る。#222） */
+.nav-group {
+  display: grid;
+  gap: 2px;
+}
+.nav-heading {
+  margin: 10px 12px 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .nav-item {
   appearance: none;
   display: flex;
@@ -5968,7 +5979,7 @@ button.participation {
   color: var(--danger);
 }
 
-/* 確認なしの下書きをまとめて承認（決定記録 0081） */
+/* そのまま承認できる下書きをまとめて承認（決定記録 0081） */
 .bulk-approve-open {
   margin: 4px 0 8px;
 }

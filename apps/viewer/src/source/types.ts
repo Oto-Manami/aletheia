@@ -432,6 +432,8 @@ export interface MenuCounts {
   triage: { blog: number; news: number };
   /** 出来事の付いていない本人の画像（紐付けの画面。決定記録 0092） */
   linking?: number;
+  /** 確かめていない顔（顔認識の画面） */
+  faces?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -1129,6 +1131,8 @@ export interface Dashboard {
     episodesWithoutWork: { count: number; events: DashboardEvent[] };
     /** 出来事の付いていない本人の画像（紐付けの画面。決定記録 0092）。蓄積対象がいなければ null */
     unlinkedImages?: number | null;
+    /** 確かめていない顔（顔認識の画面） */
+    pendingFaces?: number;
     /** 似た画像の「重複の疑い」の組の数と、見た目のハッシュをまだ計算していない保存済みの画像の数（決定記録 0069） */
     similarImages: { count: number; unhashed: number };
   } | null;

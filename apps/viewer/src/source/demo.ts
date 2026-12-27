@@ -583,6 +583,7 @@ export class DemoSource implements ArchiveSource {
         })(),
         similarImages: { count: this.duplicates.length, unhashed: 0 },
         unlinkedImages: this.linking.count(),
+        pendingFaces: this.faces.length,
       },
       data: {
         posts: [...byChannel].map(([name, count]) => ({ channelId: name, name, kind: "", count })),
@@ -621,6 +622,7 @@ export class DemoSource implements ArchiveSource {
       pending: this.intakes.filter((i) => i.state === "pending").length,
       triage: { blog: this.triage.length - news, news },
       linking: this.linking.count(),
+      faces: this.faces.length,
     };
   }
 
