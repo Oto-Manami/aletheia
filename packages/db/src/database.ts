@@ -801,6 +801,71 @@ export interface Terms {
   vocabulary_id: string;
 }
 
+export interface VideoAppearances {
+  classification: Generated<Classification>;
+  closeup: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  end_ms: number;
+  entity_id: string | null;
+  id: Generated<string>;
+  key_box: Json | null;
+  key_ms: number | null;
+  label: string;
+  presence_ms: number;
+  reviewed_at: Timestamp | null;
+  reviewed_by: string | null;
+  score: Numeric;
+  start_ms: number;
+  state: Generated<string>;
+  updated_at: Generated<Timestamp>;
+  video_sha256: string;
+}
+
+export interface VideoClips {
+  appearance_id: string | null;
+  classification: Generated<Classification>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  end_ms: number;
+  id: Generated<string>;
+  memo: string | null;
+  start_ms: number;
+  updated_at: Generated<Timestamp>;
+  video_sha256: string;
+}
+
+export interface VideoReviews {
+  classification: Generated<Classification>;
+  created_at: Generated<Timestamp>;
+  decision: string;
+  id: Generated<string>;
+  reviewed_at: Generated<Timestamp>;
+  reviewed_by: string | null;
+  updated_at: Generated<Timestamp>;
+  video_sha256: string;
+}
+
+export interface VideoScans {
+  algorithm: string;
+  chapters: Generated<Json>;
+  classification: Generated<Classification>;
+  created_at: Generated<Timestamp>;
+  duration_ms: number | null;
+  elapsed_ms: number | null;
+  error: string | null;
+  height: number | null;
+  id: Generated<string>;
+  model: string | null;
+  people: Generated<Json>;
+  scanned_at: Generated<Timestamp>;
+  scenes: Generated<Json>;
+  sheets: Generated<Json>;
+  state: string;
+  updated_at: Generated<Timestamp>;
+  video_sha256: string;
+  width: number | null;
+}
+
 export interface Vocabularies {
   applies_to: Generated<string[]>;
   classification: Generated<Classification>;
@@ -861,5 +926,9 @@ export interface DB {
   quality_issues: QualityIssues;
   statements: Statements;
   terms: Terms;
+  video_appearances: VideoAppearances;
+  video_clips: VideoClips;
+  video_reviews: VideoReviews;
+  video_scans: VideoScans;
   vocabularies: Vocabularies;
 }

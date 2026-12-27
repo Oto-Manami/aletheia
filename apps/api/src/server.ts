@@ -37,6 +37,7 @@ const app = createApp(
   files,
   {
     viewerOrigins: config.VIEWER_ORIGINS,
+    ...(config.MEDIA_MIRROR_DIR !== "off" ? { mirrorDir: config.MEDIA_MIRROR_DIR } : {}),
     ...(thumbnailFiles ? { thumbnailFiles } : {}),
     ...(useDiskCache ? { thumbnailCache: new ThumbnailCache(config.THUMBNAIL_CACHE_DIR) } : {}),
   },

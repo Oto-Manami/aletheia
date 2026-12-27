@@ -14,6 +14,7 @@ import type { Hono } from "hono";
 import { sql } from "kysely";
 import type { AuthEnv } from "./auth.ts";
 import { countPendingFaces } from "./faces.ts";
+import { countOpenVideos } from "./videos.ts";
 import { countUnlinkedImages } from "./linking.ts";
 import { archiveSubject, countedPerformance } from "./songs.ts";
 import { SOURCE_KINDS } from "./triage-list.ts";
@@ -214,6 +215,8 @@ async function tasksOf(db: Database, subjectId: string | null) {
     unlinked_images: subjectId ? await countUnlinkedImages(db) : null,
     // 確かめていない顔（顔認識の画面。#222）
     pending_faces: await countPendingFaces(db),
+    // 出番を決めていない動画（切り抜きの画面。設計書 決定記録 0097）
+    open_videos: await countOpenVideos(db),
   };
 }
 

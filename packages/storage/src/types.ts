@@ -11,6 +11,14 @@ export interface StoredFile {
   key: string;
 }
 
+/** ファイルの一部（start から end まで。end を含む）を読む流れ。size はファイル全体の大きさ */
+export interface FileRange {
+  body: ReadableStream<Uint8Array>;
+  start: number;
+  end: number;
+  size: number;
+}
+
 export interface FileStore {
   /** asset_files.provider に記録する名前 */
   readonly provider: string;
@@ -36,6 +44,12 @@ export interface FileStore {
   move(key: string, folder: FolderPath, name: string): Promise<StoredFile>;
   /** ファイルの中身を読む（完全性の照合に使う） */
   get(key: string): Promise<Uint8Array>;
+  /**
+   * ファイルの start から end まで（end を含む。省けば終わりまで）を、メモリに丸ごと載せずに読む。
+   * 大きい動画を、必要な所だけ読んで再生するのに使う（設計書 決定記録 0097）。
+   * start がファイルの大きさ以上なら null
+   */
+  openRange?(key: string, start: number, end?: number): Promise<FileRange | null>;
   /** ファイルを削除する（戻せない）。仮置きのファイルを片付けるときは trash を使う */
   remove(key: string): Promise<void>;
   /** ファイルをごみ箱に移す（保存先によっては、しばらく戻せる）。無ければ何もしない */

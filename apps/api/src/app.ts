@@ -44,6 +44,9 @@
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
+// | GET/POST | /video-scans・/videos・/video-clips | 動画の出番と切り抜き（videos.ts。決定記録 0096・0097） |
+// | GET      | /assets/:id/media-url     | 動画・音声を再生する期限つきの住所（media-stream.ts。決定記録 0097） |
+// | GET      | /media/:token             | その住所の中身。必要な所だけ読める（認証なし。署名で確かめる） |
 // | POST     | /images/lookup            | 画像を渡して、似た保存済みの画像を探す（image-lookup.ts。閲覧者も使える。Issue #226） |
 
 import type { Database } from "@aletheia/db/client";
@@ -122,6 +125,8 @@ import { addImageHashes } from "./image-hash.ts";
 import { nudgeImageHashJob } from "./image-hash-job.ts";
 import { linkBroadcastEpisode } from "./broadcast-episodes.ts";
 import { countPendingFaces, registerFaceRoutes } from "./faces.ts";
+import { registerMediaStream, registerMediaUrl } from "./media-stream.ts";
+import { countOpenVideos, registerVideoRoutes } from "./videos.ts";
 import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
 import { registerImageLookupRoutes } from "./image-lookup.ts";
@@ -298,6 +303,8 @@ export interface AppOptions {
   thumbnailFiles?: FileStore;
   /** 縮めた画像の、サーバーのディスクの置き場（決定記録 0062） */
   thumbnailCache?: ThumbnailCache;
+  /** この機械のファイルの控えの場所。動画の再生に使う（決定記録 0023・0097） */
+  mirrorDir?: string;
 }
 
 export { matchSender, matchUrl } from "./urls.ts";
@@ -345,13 +352,19 @@ export function createApp(
     }
   });
 
+  // 再生用の住所の中身。<video> はログインのトークンを送れないので、住所の署名と期限で確かめる（決定記録 0097）
+  const media = { secret: auth.serviceToken, mirrorDir: options.mirrorDir };
+  registerMediaStream(app, db, files, media);
+
   // ここより後のすべての道は、参加者だけが使える（新しい道を足しても、守りを付け忘れない。
-  // 上の /health・/ready だけは、誰でも呼べる）。閲覧者は見るだけで、変更（POST）は作業者・運営者だけ
+  // 上の /health・/ready は誰でも、/media は署名のある住所を持つ人だけが呼べる）。閲覧者は見るだけで、変更（POST）は作業者・運営者だけ
   // （決定記録 0032）
   app.use("*", requireMember(db, auth), writesNeedWorker);
   registerSimilarRoutes(app, db);
   registerImageLookupRoutes(app, db);
   registerFaceRoutes(app, db);
+  registerVideoRoutes(app, db, options.thumbnailFiles ?? files, [files]);
+  registerMediaUrl(app, db, files, media);
   registerLinkingRoutes(app, db);
   registerEventRoutes(app, db);
   registerArticleRoutes(app, db);
@@ -567,6 +580,8 @@ export function createApp(
       linking: await countUnlinkedImages(db),
       // 確かめていない顔（顔認識の画面。#222）
       faces: await countPendingFaces(db),
+      // 出番を決めていない動画（切り抜きの画面。設計書 決定記録 0097）
+      videos: await countOpenVideos(db),
     });
   });
 

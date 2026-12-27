@@ -1,5 +1,5 @@
 export { DriveError, DriveFileStore, type DriveOptions } from "./drive.ts";
-export { LocalFileStore } from "./local.ts";
+export { LocalFileStore, openFileRange } from "./local.ts";
 export { MemoryFileStore } from "./memory.ts";
 export {
   presignUrl,
@@ -24,6 +24,7 @@ export {
 export { putFromStream, rechunk } from "./stream.ts";
 export type {
   FileEntry,
+  FileRange,
   FileStore,
   FolderEntry,
   FolderPath,

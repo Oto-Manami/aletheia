@@ -1,7 +1,26 @@
-import { existsSync } from "node:fs";
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import type { FileStore, FolderPath, StoredFile } from "./types.ts";
+import { Readable } from "node:stream";
+import type { FileRange, FileStore, FolderPath, StoredFile } from "./types.ts";
+
+/** この機械のディスクにあるファイルの一部を読む（start がファイルの大きさ以上なら null） */
+export async function openFileRange(
+  path: string,
+  start: number,
+  end?: number,
+): Promise<FileRange | null> {
+  const { size } = await stat(path);
+  if (start >= size) return null;
+  const last = Math.min(end ?? size - 1, size - 1);
+  const stream = createReadStream(path, { start, end: last });
+  return {
+    body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
+    start,
+    end: last,
+    size,
+  };
+}
 
 /** 手元のフォルダを保存先にする（開発用）。storage_key は保存先のフォルダからの相対パス */
 export class LocalFileStore implements FileStore {
@@ -70,6 +89,10 @@ export class LocalFileStore implements FileStore {
 
   async get(key: string): Promise<Uint8Array> {
     return new Uint8Array(await readFile(this.pathOf(key)));
+  }
+
+  openRange(key: string, start: number, end?: number): Promise<FileRange | null> {
+    return openFileRange(this.pathOf(key), start, end);
   }
 
   async remove(key: string): Promise<void> {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   FileEntry,
+  FileRange,
   FileStore,
   FolderEntry,
   FolderPath,
@@ -46,6 +47,21 @@ export class MemoryFileStore implements FileStore, FolderStore {
     return file
       ? Promise.resolve(file.bytes)
       : Promise.reject(new Error(`ファイルがありません: ${key}`));
+  }
+
+  async openRange(key: string, start: number, end?: number): Promise<FileRange | null> {
+    const bytes = await this.get(key);
+    const size = bytes.byteLength;
+    if (start >= size) return null;
+    const last = Math.min(end ?? size - 1, size - 1);
+    const part = bytes.slice(start, last + 1);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(part);
+        controller.close();
+      },
+    });
+    return { body, start, end: last, size };
   }
 
   /** 場所からファイルを探す（テストの確認用） */

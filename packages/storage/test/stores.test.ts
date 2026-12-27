@@ -333,3 +333,61 @@ describe("Google Drive", () => {
     expect(new URL(lookup.url).searchParams.get("q")).toContain("name = 'it\\'s'");
   });
 });
+
+describe("ファイルの一部だけを読む（動画の再生。設計書 決定記録 0097）", () => {
+  const read = async (range: Awaited<ReturnType<NonNullable<FileStore["openRange"]>>>) =>
+    range
+      ? {
+          text: await new Response(range.body).text(),
+          at: [range.start, range.end, range.size],
+        }
+      : null;
+
+  it("手元のフォルダ・メモリは、終わりを含む範囲を返し、大きさを超えた始まりは null", async () => {
+    const root = await mkdtemp(join(tmpdir(), "aletheia-storage-"));
+    try {
+      for (const store of [new LocalFileStore(root), new MemoryFileStore()] as FileStore[]) {
+        const { key } = await store.put(["a"], "v.mp4", bytes, "video/mp4");
+        expect(await read(await store.openRange!(key, 6, 7))).toEqual({
+          text: "by",
+          at: [6, 7, 11],
+        });
+        expect(await read(await store.openRange!(key, 6))).toEqual({
+          text: "bytes",
+          at: [6, 10, 11],
+        });
+        expect((await read(await store.openRange!(key, 6, 999)))?.at).toEqual([6, 10, 11]);
+        expect(await store.openRange!(key, 11)).toBeNull();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("Drive は、範囲を指定して読む。範囲で返ってこなければ失敗にする", async () => {
+    const ranges: (string | null)[] = [];
+    let answer = () =>
+      new Response("by", { status: 206, headers: { "content-range": "bytes 6-7/11" } });
+    const store = new DriveFileStore({
+      clientId: "id",
+      clientSecret: "secret",
+      refreshToken: "refresh",
+      rootFolderId: "root",
+      now: () => 0,
+      fetch: (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.includes("oauth2")) {
+          return Promise.resolve(Response.json({ access_token: "t", expires_in: 3600 }));
+        }
+        ranges.push(new Headers(init?.headers).get("range"));
+        return Promise.resolve(answer());
+      },
+    });
+    expect(await read(await store.openRange("f", 6, 7))).toEqual({ text: "by", at: [6, 7, 11] });
+    answer = () => new Response(null, { status: 416 });
+    expect(await store.openRange("f", 11)).toBeNull();
+    expect(ranges).toEqual(["bytes=6-7", "bytes=11-"]);
+    answer = () => new Response("image-bytes", { status: 200 });
+    await expect(store.openRange("f", 6)).rejects.toThrow("一部を読めません");
+  });
+});
