@@ -81,6 +81,13 @@ export const REFS: RefLabel[] = [
   { id: PLACES.shrine, type: "entity", label: "架空の森神社" },
 ];
 
+/** 誌面の撮影した人（架空。人物の一覧には出さない） */
+const PHOTOGRAPHER: RefLabel = {
+  id: "a1000000-0000-4000-8000-000000000031",
+  type: "entity",
+  label: "見本 カメラマン",
+};
+
 export interface DemoIntake {
   id: string;
   channelKey: string;
@@ -1204,7 +1211,11 @@ export function demoPosts(): PostView[] {
           inlineHtml: null,
         },
       ],
-      links: [{ role: "appears", target: REFS[0]! }],
+      links: [
+        { role: "appears", target: REFS[0]! },
+        // 撮影した人（誌面の「撮影：〇〇」。架空の人。素材の一覧の絞り込みの見本。Issue #221）
+        { role: "photographer", target: PHOTOGRAPHER },
+      ],
     },
     {
       id: "b1000000-0000-4000-8000-000000000003",
