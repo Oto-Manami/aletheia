@@ -70,8 +70,9 @@ describe("デモ版の窓口", () => {
 
   it("検索で、承認済みの投稿の本文が見つかる", async () => {
     const hits = await new DemoSource(0).search("深呼吸");
-    expect(hits).toHaveLength(1);
-    expect(hits[0]?.postId).toBeTruthy();
+    expect(hits.items).toHaveLength(1);
+    expect(hits.total).toBe(1);
+    expect(hits.items[0]?.postId).toBeTruthy();
   });
 });
 
