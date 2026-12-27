@@ -1,5 +1,5 @@
 import { type DraftInput, draftSchema } from "@aletheia/intake/draft";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BackLink } from "../components/BackLink.tsx";
 import { ExternalLink } from "lucide-react";
@@ -10,6 +10,12 @@ import { PhotoTags } from "../components/PhotoTags.tsx";
 import { SimilarImages } from "../components/SimilarImages.tsx";
 import { RecordPanel } from "../components/RecordPanel.tsx";
 import { ReviewChecklist } from "../components/ReviewChecklist.tsx";
+import {
+  type ShortcutHelpItem,
+  ShortcutHelp,
+  ShortcutHint,
+  useShortcuts,
+} from "../components/Shortcuts.tsx";
 import { SourcePreview } from "../components/SourcePreview.tsx";
 import { useApp } from "../context.tsx";
 import { channelKindLabel, formatInstant } from "../format.ts";
@@ -154,6 +160,17 @@ export function refsOf(draft: DraftInput): { id: string; type: RefLabel["type"] 
   ];
 }
 
+/** 承認の画面のキー（#223） */
+const INTAKE_SHORTCUTS: ShortcutHelpItem[] = [
+  { keys: ["Y"], label: "確認することの提案に「合っている」と答える（上から順に）" },
+  { keys: ["N"], label: "確認することの提案に「違う」と答える（上から順に）" },
+  { keys: ["A"], label: "承認する（確認することが残っていないとき）" },
+  { keys: ["H"], label: "保留にする" },
+  { keys: ["R"], label: "却下する（直近 10 件までは、一覧の上の「戻す」で戻せます）" },
+  { keys: ["J"], label: "一覧の次の下書きを開く" },
+  { keys: ["K"], label: "一覧の前の下書きを開く" },
+];
+
 export function IntakeDetailPage() {
   const { id = "" } = useParams();
   const { source } = useApp();
@@ -297,6 +314,8 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
     setReopenFailure(null);
     try {
       await source.reopenIntake(detail.id);
+      // この画面で判断した知らせが列に残っていると、戻した下書きをもう一度判断できない
+      if (entry?.status === "done") decisions.dismiss(entry.seq);
       layout.changed();
       void navigate(
         { pathname: `/intake/${detail.id}`, search: params.toString() },
@@ -315,6 +334,7 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
     setReopenFailure(null);
     try {
       await source.undoApproval(detail.id);
+      if (entry?.status === "done") decisions.dismiss(entry.seq);
       layout.changed();
       setConfirmUndo(false);
       void navigate(
@@ -370,8 +390,58 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
         : null;
   const published = draft.post.published_at ?? draft.post.published_date ?? null;
 
+  /** 一覧の並びで、前後の下書きを開く（J・K） */
+  const moveTo = (offset: number): boolean => {
+    const ids = layout.listIds ?? [];
+    const at = ids.indexOf(detail.id);
+    const id = at >= 0 ? ids[at + offset] : undefined;
+    if (!id) return false;
+    void navigate({ pathname: `/intake/${id}`, search: params.toString() });
+    return true;
+  };
+  /** 画面の中のボタンを押す（確認することの「合っている」「違う」。押せないときは何もしない） */
+  const articleRef = useRef<HTMLElement>(null);
+  const pressIn = (selector: string): boolean => {
+    const el = articleRef.current?.querySelector<HTMLButtonElement>(selector);
+    if (!el || el.disabled) return false;
+    el.click();
+    return true;
+  };
+  // キーで操作する（#223）。承認・保留・却下は、ボタンが押せるときだけ効く
+  const shortcuts = useShortcuts((key) => {
+    switch (key.toLowerCase()) {
+      case "a":
+        if (!decidable || busy !== null || blocked !== null) return false;
+        decide("approve");
+        return true;
+      case "h":
+        if (!decidable || busy !== null || detail.state === "on_hold") return false;
+        decide("hold");
+        return true;
+      case "r":
+        if (!decidable || busy !== null) return false;
+        decide("reject");
+        return true;
+      case "y":
+        return pressIn('[data-key="confirm"]');
+      case "n":
+        return pressIn('[data-key="decline"]');
+      case "j":
+        return moveTo(1);
+      case "k":
+        return moveTo(-1);
+      default:
+        return false;
+    }
+  });
+
   return (
-    <article className="intake">
+    <article ref={articleRef} className="intake">
+      <ShortcutHelp
+        items={INTAKE_SHORTCUTS}
+        open={shortcuts.helpOpen}
+        onClose={() => shortcuts.setHelpOpen(false)}
+      />
       <header className="intake-header">
         <BackLink list to={{ pathname: "/intake", search: params.toString() }}>
           一覧に戻る
@@ -622,6 +692,7 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
                 type="button"
                 className="button primary block"
                 disabled={busy !== null || blocked !== null}
+                aria-keyshortcuts="A"
                 onClick={() => decide("approve")}
               >
                 {failure ? "もう一度承認する" : "承認する"}
@@ -632,6 +703,7 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
                   type="button"
                   className="button"
                   disabled={busy !== null || detail.state === "on_hold"}
+                  aria-keyshortcuts="H"
                   onClick={() => decide("hold")}
                 >
                   保留
@@ -640,11 +712,13 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
                   type="button"
                   className="button danger"
                   disabled={busy !== null}
+                  aria-keyshortcuts="R"
                   onClick={() => decide("reject")}
                 >
                   却下
                 </button>
               </div>
+              <ShortcutHint onOpen={() => shortcuts.setHelpOpen(true)} />
               <details className="decision-note">
                 <summary className="link-button">判断のメモを付ける</summary>
                 <label htmlFor="decision-note" className="visually-hidden">

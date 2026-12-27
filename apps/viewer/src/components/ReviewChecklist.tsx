@@ -124,6 +124,7 @@ function ProposalItem({
   labels,
   previews,
   readOnly,
+  keyed = false,
   onChange,
 }: {
   draft: Draft;
@@ -131,6 +132,8 @@ function ProposalItem({
   labels: Map<string, string>;
   previews: Record<string, string>;
   readOnly: boolean;
+  /** キー（Y・N）で答える提案か（まだ答えていない最初の 1 件。#223） */
+  keyed?: boolean;
   onChange: (d: Draft) => void;
 }) {
   const label = (id: string) => labels.get(id) ?? "読み込んでいます";
@@ -185,19 +188,25 @@ function ProposalItem({
             type="button"
             className="button"
             disabled={readOnly}
+            data-key={keyed ? "confirm" : undefined}
+            aria-keyshortcuts={keyed ? "Y" : undefined}
             onClick={() => onChange(decideProposal(draft, item, "confirm"))}
           >
             <Check size={14} aria-hidden="true" />
             合っている
+            {keyed && <kbd aria-hidden="true">Y</kbd>}
           </button>
           <button
             type="button"
             className="button"
             disabled={readOnly}
+            data-key={keyed ? "decline" : undefined}
+            aria-keyshortcuts={keyed ? "N" : undefined}
             onClick={() => onChange(decideProposal(draft, item, "decline"))}
           >
             <X size={14} aria-hidden="true" />
             違う
+            {keyed && <kbd aria-hidden="true">N</kbd>}
           </button>
         </div>
       )}
@@ -332,6 +341,10 @@ export function ReviewChecklist(props: ReviewChecklistProps) {
   const { draft, initial, onChange, readOnly } = props;
   const items = reviewItems(draft, initial);
   const open = items.filter((i) => !i.resolved).length;
+  // キー（Y・N）で答えるのは、まだ答えていない最初の提案（#223）
+  const keyedItem = readOnly
+    ? undefined
+    : items.find((i) => !i.resolved && (i.kind === "low_link" || i.kind === "low_statement"));
 
   return (
     <section className="panel checklist" aria-labelledby="checklist-title">
@@ -406,6 +419,7 @@ export function ReviewChecklist(props: ReviewChecklistProps) {
                     labels={props.labels}
                     previews={props.previews}
                     readOnly={readOnly}
+                    keyed={item.key === keyedItem?.key}
                     onChange={onChange}
                   />
                 )}
