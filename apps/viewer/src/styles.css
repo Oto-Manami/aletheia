@@ -7135,3 +7135,533 @@ button.participation {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* 切り抜き（設計書 決定記録 0097）: 動画の一覧と、残した切り抜き */
+.clip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+}
+.clip-tab-count {
+  color: var(--muted);
+  font-weight: 400;
+}
+.clip-tab-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.clip-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  min-height: 32px;
+  font-size: 13px;
+}
+.clip-bulk label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.clip-video-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.clip-video-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-right: 12px;
+}
+.clip-video-row + .clip-video-row {
+  border-top: 1px solid var(--border);
+}
+.clip-video-check {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 14px;
+  cursor: pointer;
+}
+.clip-video-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.clip-video-link:hover .clip-video-title {
+  text-decoration: underline;
+}
+.clip-video-row > .button {
+  flex: none;
+}
+.clip-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  color: var(--faint);
+}
+.clip-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.clip-video-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+.clip-video-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.clip-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.clip-card {
+  appearance: none;
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.clip-card-tile {
+  display: block;
+  border-radius: var(--radius);
+  background-color: var(--subtle);
+  background-repeat: no-repeat;
+}
+.clip-card-tile.is-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  color: var(--faint);
+}
+.clip-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.clip-card:hover .clip-card-title {
+  text-decoration: underline;
+}
+.image-viewer-body.clip-dialog-body {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  justify-items: stretch;
+}
+.clip-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.clip-dialog-foot > span {
+  flex: 1 1 240px;
+}
+
+/* 動画の再生（縦長の動画でも、操作が画面の外に押し出されない高さにする） */
+.clip-player {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: #000;
+}
+.clip-player video {
+  display: block;
+  width: 100%;
+  height: min(46vh, 480px);
+  object-fit: contain;
+}
+.clip-dialog-body .clip-player video {
+  height: min(66vh, 640px);
+}
+.clip-player-empty {
+  display: grid;
+  place-items: center;
+  height: min(46vh, 480px);
+  margin: 0;
+  padding: 16px;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+/* 切り抜きを決める画面: 左に動画と場面、右に決める操作と一覧 */
+.clip-editor-title {
+  font-size: 18px;
+}
+.clip-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.clip-editor-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "view controls" "view lists" "scenes lists";
+  gap: 16px 20px;
+  align-items: start;
+}
+.clip-view {
+  grid-area: view;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.clip-controls {
+  grid-area: controls;
+  display: grid;
+  gap: 12px;
+}
+.clip-lists {
+  grid-area: lists;
+  display: grid;
+  gap: 18px;
+  justify-items: start;
+  min-width: 0;
+}
+.clip-lists > section {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  width: 100%;
+}
+.clip-scenes {
+  grid-area: scenes;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.clip-controls h2,
+.clip-lists h2,
+.clip-scenes h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.clip-controls-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.clip-controls .tab[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
+}
+.clip-edges {
+  display: grid;
+  gap: 6px;
+}
+.clip-edge {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.clip-edge-label {
+  width: 48px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.clip-edge-time {
+  min-width: 60px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.clip-edge > .button {
+  margin-left: auto;
+}
+.clip-memo {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.clip-decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.clip-editor kbd {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+  opacity: 0.6;
+}
+.clip-timeline {
+  display: grid;
+  gap: 6px;
+}
+.clip-timeline-track {
+  position: relative;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  cursor: pointer;
+}
+.clip-timeline-chapter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+.clip-timeline-appearance,
+.clip-timeline-clip {
+  appearance: none;
+  position: absolute;
+  min-width: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.clip-timeline-appearance {
+  top: 5px;
+  height: 18px;
+  background: var(--focus);
+}
+.clip-timeline-appearance:not(.is-pending) {
+  background: var(--border-strong);
+}
+.clip-timeline-clip {
+  bottom: 5px;
+  height: 8px;
+  background: var(--success-ink);
+}
+.clip-timeline-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.clip-timeline-now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--danger);
+  pointer-events: none;
+}
+.clip-timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11px;
+}
+.clip-timeline-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.clip-timeline-legend .legend-pending::before {
+  background: var(--focus);
+}
+.clip-timeline-legend .legend-done::before {
+  background: var(--border-strong);
+}
+.clip-timeline-legend .legend-clip::before {
+  background: var(--success-ink);
+}
+.clip-timeline-legend .legend-range::before {
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+}
+.scene-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  align-content: start;
+  gap: 6px;
+  max-height: max(320px, 46vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.scene-tile {
+  appearance: none;
+  display: grid;
+  gap: 2px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.scene-tile:hover {
+  background: var(--hover);
+}
+.scene-tile.is-selected {
+  border-color: var(--ink);
+  background: var(--subtle);
+  color: var(--ink);
+}
+.scene-tile-image {
+  display: block;
+  width: 100%;
+  border-radius: 3px;
+  background-color: var(--subtle);
+  background-repeat: no-repeat;
+}
+.scene-tile.is-playing .scene-tile-image {
+  outline: 2px solid var(--danger);
+}
+.scene-tile-foot {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.scene-tile-mine {
+  color: var(--focus);
+}
+.clip-side-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.clip-side-item {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.clip-side-item:hover {
+  background: var(--hover);
+}
+.clip-side-item[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--subtle);
+}
+.clip-side-item > .quiet {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.clip-side-time {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.clip-state {
+  color: var(--muted);
+}
+.clip-state.is-pending {
+  color: var(--focus);
+  font-weight: 600;
+}
+.clip-state.is-kept {
+  color: var(--success-ink);
+  font-weight: 600;
+}
+.clip-side-clip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.clip-side-clip > .button {
+  flex: none;
+}
+/* キーの無い端末では、キーの印を出さない */
+@media (hover: none) {
+  .clip-editor kbd,
+  .clip-editor .shortcut-hint {
+    display: none;
+  }
+}
+@media (max-width: 1023px) {
+  .clip-editor-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: "view" "controls" "scenes" "lists";
+  }
+}
+@media (max-width: 640px) {
+  .clip-video-row {
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+  }
+  .clip-video-row > .button {
+    margin-left: 40px;
+  }
+  .clip-thumb {
+    width: 84px;
+  }
+  .clip-player video,
+  .clip-player-empty {
+    height: min(38vh, 320px);
+  }
+}

@@ -83,6 +83,15 @@ import {
   type SongList,
   SourceError,
   type MenuCounts,
+  type SceneSheet,
+  type VideoAppearance,
+  type VideoClip,
+  type VideoClipCard,
+  type VideoDecision,
+  type VideoDetail,
+  type VideoList,
+  type VideoSummary,
+  type VideoView,
   type TriageCounts,
   type TriageItem,
   type TriageMentionFilter,
@@ -110,6 +119,86 @@ function rpcRows<T>(res: Result): T[] {
 function rowsOf<T>(res: Result): T[] {
   if (res.error) throw new SourceError(`データを読めませんでした: ${res.error.message}`);
   return (res.data ?? []) as T[];
+}
+
+interface ApiVideo {
+  sha256: string;
+  asset_id: string;
+  post_id: string | null;
+  title: string | null;
+  published_on: string | null;
+  channel_name: string | null;
+  duration_ms: number | null;
+  view: VideoView;
+  scan: { state: "done" | "failed"; error: string | null; scanned_at: string } | null;
+  appearances: number;
+  pending: number;
+  presence_ms: number;
+  clips: number;
+  excluded_by: "human" | "rule" | null;
+  reviewed_at: string | null;
+  reviewed_by_name: string | null;
+}
+
+function videoFromApi(v: ApiVideo): VideoSummary {
+  return {
+    sha256: v.sha256,
+    assetId: v.asset_id,
+    postId: v.post_id,
+    title: v.title,
+    publishedOn: v.published_on,
+    channelName: v.channel_name,
+    durationMs: v.duration_ms,
+    view: v.view,
+    scan: v.scan
+      ? { state: v.scan.state, error: v.scan.error, scannedAt: v.scan.scanned_at }
+      : null,
+    appearances: v.appearances,
+    pending: v.pending,
+    presenceMs: v.presence_ms,
+    clips: v.clips,
+    excludedBy: v.excluded_by,
+    reviewedAt: v.reviewed_at,
+    reviewedByName: v.reviewed_by_name,
+  };
+}
+
+interface ApiSheet {
+  columns: number;
+  count: number;
+  tile_width: number;
+  tile_height: number;
+}
+
+function sheetFromApi(s: ApiSheet): SceneSheet {
+  return {
+    columns: s.columns,
+    count: s.count,
+    tileWidth: s.tile_width,
+    tileHeight: s.tile_height,
+  };
+}
+
+interface ApiClip {
+  id: string;
+  appearance_id?: string | null;
+  start_ms: number;
+  end_ms: number;
+  memo: string | null;
+  created_at: string;
+  created_by_name: string | null;
+}
+
+function clipFromApi(c: ApiClip): VideoClip {
+  return {
+    id: c.id,
+    appearanceId: c.appearance_id ?? null,
+    startMs: c.start_ms,
+    endMs: c.end_ms,
+    memo: c.memo,
+    createdAt: c.created_at,
+    createdByName: c.created_by_name,
+  };
 }
 
 interface IntakeRow {
@@ -418,6 +507,16 @@ export class LiveSource implements ArchiveSource {
   }
 
   async assetMedia(assetId: string): Promise<{ url: string; release: () => void }> {
+    // 期限つきの住所から、必要な所だけ読む（決定記録 0097）。住所を渡せない API・保存先なら丸ごと読む
+    try {
+      const { path } = await this.api<{ path: string }>(
+        "GET",
+        `/assets/${encodeURIComponent(assetId)}/media-url`,
+      );
+      return { url: new URL(path, this.apiUrl).toString(), release: () => {} };
+    } catch (e) {
+      if (!(e instanceof SourceError && (e.status === 404 || e.status === 501))) throw e;
+    }
     const blob = await this.apiBlob(`/assets/${encodeURIComponent(assetId)}/media`);
     const url = URL.createObjectURL(blob);
     return { url, release: () => URL.revokeObjectURL(url) };
@@ -579,6 +678,163 @@ export class LiveSource implements ArchiveSource {
 
   async undoFace(id: string): Promise<void> {
     await this.api("POST", `/faces/${encodeURIComponent(id)}/undo`);
+  }
+
+  async listVideos(view: VideoView, offset = 0): Promise<VideoList> {
+    const q = new URLSearchParams({ view, limit: "50", offset: String(offset) });
+    const r = await this.api<{
+      counts: VideoList["counts"];
+      last_scanned_at: string | null;
+      short_video_ms: number;
+      items: ApiVideo[];
+    }>("GET", `/videos?${q.toString()}`);
+    return {
+      counts: r.counts,
+      lastScannedAt: r.last_scanned_at,
+      shortVideoMs: r.short_video_ms,
+      items: r.items.map(videoFromApi),
+    };
+  }
+
+  async getVideo(sha256: string): Promise<VideoDetail> {
+    const r = await this.api<
+      ApiVideo & {
+        people: { label: string; presence_ms: number }[];
+        scenes: { start_ms: number; end_ms: number; people: [number, number][] }[];
+        chapters: { start_ms: number; end_ms: number }[];
+        sheets: ApiSheet[];
+        sheets_version: string | null;
+        appearances_list: {
+          id: string;
+          label: string;
+          start_ms: number;
+          end_ms: number;
+          presence_ms: number;
+          score: number;
+          closeup: boolean;
+          state: VideoAppearance["state"];
+          reviewed_at: string | null;
+          reviewed_by_name: string | null;
+        }[];
+        clips_list: ApiClip[];
+        next_todo: string | null;
+      }
+    >("GET", `/videos/${encodeURIComponent(sha256)}`);
+    return {
+      ...videoFromApi(r),
+      people: r.people.map((p) => ({ label: p.label, presenceMs: p.presence_ms })),
+      scenes: r.scenes.map((s) => ({
+        startMs: s.start_ms,
+        endMs: s.end_ms,
+        people: s.people.flatMap(([i]) => r.people[i]?.label ?? []),
+      })),
+      chapters: r.chapters.map((c) => ({ startMs: c.start_ms, endMs: c.end_ms })),
+      sheets: r.sheets.map(sheetFromApi),
+      sheetsVersion: r.sheets_version,
+      appearanceList: r.appearances_list.map((a) => ({
+        id: a.id,
+        label: a.label,
+        startMs: a.start_ms,
+        endMs: a.end_ms,
+        presenceMs: a.presence_ms,
+        score: a.score,
+        closeup: a.closeup,
+        state: a.state,
+        reviewedAt: a.reviewed_at,
+        reviewedByName: a.reviewed_by_name,
+      })),
+      clipList: r.clips_list.map(clipFromApi),
+      nextTodo: r.next_todo,
+    };
+  }
+
+  async reviewVideos(sha256s: string[], decision: "needed" | "not_needed"): Promise<void> {
+    await this.api("POST", "/videos/review", { sha256s, decision });
+  }
+
+  async decideVideo(sha256: string, d: VideoDecision): Promise<string | null> {
+    const body =
+      d.action === "keep"
+        ? {
+            action: d.action,
+            ...(d.appearanceId ? { appearance_id: d.appearanceId } : {}),
+            start_ms: d.startMs,
+            end_ms: d.endMs,
+            ...(d.memo ? { memo: d.memo } : {}),
+            ...(d.more ? { more: true } : {}),
+          }
+        : { action: d.action, appearance_id: d.appearanceId };
+    const r = await this.api<{ clip_id: string | null }>(
+      "POST",
+      `/videos/${encodeURIComponent(sha256)}/decide`,
+      body,
+    );
+    return r.clip_id;
+  }
+
+  async undoAppearance(id: string): Promise<void> {
+    await this.api("POST", `/video-appearances/${encodeURIComponent(id)}/undo`);
+  }
+
+  async listVideoClips(offset = 0): Promise<{ total: number; items: VideoClipCard[] }> {
+    const r = await this.api<{
+      total: number;
+      items: (ApiClip & {
+        sha256: string;
+        asset_id: string | null;
+        post_id: string | null;
+        title: string | null;
+        published_on: string | null;
+        channel_name: string | null;
+        tile: (ApiSheet & { sheet: number; index: number }) | null;
+        sheets_version: string | null;
+      })[];
+    }>("GET", `/video-clips?limit=50&offset=${offset}`);
+    return {
+      total: r.total,
+      items: r.items.map((c) => ({
+        ...clipFromApi(c),
+        sha256: c.sha256,
+        assetId: c.asset_id,
+        postId: c.post_id,
+        title: c.title,
+        publishedOn: c.published_on,
+        channelName: c.channel_name,
+        tile: c.tile ? { ...sheetFromApi(c.tile), sheet: c.tile.sheet, index: c.tile.index } : null,
+        sheetsVersion: c.sheets_version,
+      })),
+    };
+  }
+
+  async updateVideoClip(
+    id: string,
+    clip: { startMs: number; endMs: number; memo: string },
+  ): Promise<void> {
+    await this.api("POST", `/video-clips/${encodeURIComponent(id)}`, {
+      start_ms: clip.startMs,
+      end_ms: clip.endMs,
+      memo: clip.memo,
+    });
+  }
+
+  async removeVideoClip(id: string): Promise<void> {
+    await this.api("POST", `/video-clips/${encodeURIComponent(id)}/remove`);
+  }
+
+  async sceneSheet(
+    sha256: string,
+    sheet: number,
+    version: string | null,
+  ): Promise<{ url: string; release: () => void } | null> {
+    try {
+      // 版を付けて、調べ直した後にブラウザが前の画像を使わないようにする
+      const q = version ? `?v=${encodeURIComponent(version)}` : "";
+      const blob = await this.apiBlob(`/videos/${encodeURIComponent(sha256)}/sheets/${sheet}${q}`);
+      const url = URL.createObjectURL(blob);
+      return { url, release: () => URL.revokeObjectURL(url) };
+    } catch {
+      return null;
+    }
   }
 
   async listLinking(query: LinkingQuery): Promise<LinkingList> {
@@ -1044,6 +1300,7 @@ export class LiveSource implements ArchiveSource {
         similar_images?: { count: number; unhashed: number };
         unlinked_images?: number | null;
         pending_faces?: number;
+        open_videos?: number;
       };
       data: {
         posts: { channel_id: string; name: string; kind: string; count: number }[];
@@ -1103,6 +1360,7 @@ export class LiveSource implements ArchiveSource {
         similarImages: t.similar_images ?? { count: 0, unhashed: 0 },
         unlinkedImages: t.unlinked_images ?? null,
         pendingFaces: t.pending_faces ?? 0,
+        ...(t.open_videos !== undefined ? { openVideos: t.open_videos } : {}),
       },
       data: {
         posts: r.data.posts.map((p) => ({

@@ -56,6 +56,86 @@ describe("本番の窓口", () => {
     expect(url.searchParams.get("source")).toBe("blog");
   });
 
+  it("動画は API の期限つきの住所から読む。住所を渡せないときだけ丸ごと読む", async () => {
+    const fetchMock = respond({ path: "/media/token.sig", expires_at: "2026-12-28T06:00:00Z" });
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new LiveSource(fakeSupabase("t"), "https://api.example.test");
+    expect((await source.assetMedia("a1")).url).toBe("https://api.example.test/media/token.sig");
+    expect(fetchMock.mock.calls[0]![0].toString()).toBe(
+      "https://api.example.test/assets/a1/media-url",
+    );
+
+    // 前の版の API（住所の窓口が無い）
+    const old = vi.fn<(url: URL) => Promise<Response>>((url) =>
+      Promise.resolve(
+        url.pathname.endsWith("/media-url")
+          ? new Response(JSON.stringify({ error: "見つかりません" }), { status: 404 })
+          : new Response("架空の動画"),
+      ),
+    );
+    vi.stubGlobal("fetch", old);
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:fake" }));
+    expect((await source.assetMedia("a1")).url).toBe("blob:fake");
+    expect(old.mock.calls.map(([u]) => u.pathname)).toEqual([
+      "/assets/a1/media-url",
+      "/assets/a1/media",
+    ]);
+  });
+
+  it("動画の出番は、画面の形に直して受け取り、決めたことを API の形で送る", async () => {
+    const sha = "a".repeat(64);
+    const fetchMock = respond({
+      sha256: sha,
+      asset_id: "a1",
+      post_id: null,
+      title: "見本の番組",
+      published_on: "2026-12-01",
+      channel_name: "見本テレビ",
+      duration_ms: 600_000,
+      view: "todo",
+      scan: { state: "done", error: null, scanned_at: "2026-12-27T00:55:00Z" },
+      appearances: 1,
+      pending: 1,
+      presence_ms: 9000,
+      clips: 0,
+      excluded_by: null,
+      reviewed_at: null,
+      reviewed_by_name: null,
+      people: [{ label: "見本 花子", entity_id: null, presence_ms: 9000 }],
+      scenes: [{ start_ms: 0, end_ms: 9000, people: [[0, 0.6]] }],
+      chapters: [],
+      sheets: [{ columns: 1, count: 1, tile_width: 160, tile_height: 90 }],
+      sheets_version: "v1",
+      appearances_list: [],
+      clips_list: [],
+      next_todo: null,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new LiveSource(fakeSupabase("t"), "https://api.example.test");
+    const video = await source.getVideo(sha);
+    expect(video.scenes).toEqual([{ startMs: 0, endMs: 9000, people: ["見本 花子"] }]);
+    expect(video.sheets[0]).toEqual({ columns: 1, count: 1, tileWidth: 160, tileHeight: 90 });
+
+    const decide = respond({ ok: true, clip_id: "c1" });
+    vi.stubGlobal("fetch", decide);
+    expect(
+      await source.decideVideo(sha, {
+        action: "keep",
+        appearanceId: "p1",
+        startMs: 0,
+        endMs: 9000,
+        more: true,
+      }),
+    ).toBe("c1");
+    expect(JSON.parse(decide.mock.calls[0]![1]?.body as string)).toEqual({
+      action: "keep",
+      appearance_id: "p1",
+      start_ms: 0,
+      end_ms: 9000,
+      more: true,
+    });
+  });
+
   it("却下・保留では下書きを送らない", async () => {
     const fetchMock = respond({});
     vi.stubGlobal("fetch", fetchMock);
