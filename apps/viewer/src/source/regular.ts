@@ -16,9 +16,19 @@ export function episodeKindOf(subtype: string | null): "episode" | "publication"
   return PUBLICATION_SUBTYPES.has(subtype ?? "") ? "publication" : "episode";
 }
 
-/** 蓄積対象の人物の出演の役割の既定値（語彙 5 章） */
-export function regularRoleOf(kind: string): string {
-  return kind === "publication" ? "model" : "regular";
+/**
+ * 蓄積対象の人物の出演の役割の既定値（語彙 5 章）。ファンクラブの企画は番組のレギュラーではないので「出演」
+ * （設計書 決定記録 0099）
+ */
+export function regularRoleOf(subtype: string | null): string {
+  if (episodeKindOf(subtype) === "publication") return "model";
+  return subtype === "fanclub" ? "performer" : "regular";
+}
+
+/** 回・号の日付の呼び方 */
+export function episodeDateLabelOf(subtype: string | null): string {
+  if (episodeKindOf(subtype) === "publication") return "発売日";
+  return subtype === "fanclub" ? "公開日・始まりの日" : "放送・配信日";
 }
 
 const todayJst = () =>
@@ -44,7 +54,7 @@ export function regularEpisodeInput(input: {
   subjects: readonly RefLabel[];
 }): EventInput {
   const kind = episodeKindOf(input.work.subtype);
-  const role = input.role ?? regularRoleOf(kind);
+  const role = input.role ?? regularRoleOf(input.work.subtype);
   const status = regularStatusOf(input.startsOn);
   return {
     kind,

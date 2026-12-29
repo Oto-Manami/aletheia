@@ -1288,6 +1288,18 @@ export interface WorkView {
   }[];
   /** 出し切れなかった画像があるか */
   moreImages: boolean;
+  /** 作品が発信した投稿のうち、画像の無いもの（記録だけの投稿・動画など。新しい順。決定記録 0099） */
+  postsWithoutImages: {
+    id: string;
+    title: string | null;
+    publishedAt: string | null;
+    publishedDate: string | null;
+    channelName: string;
+    eventId: string | null;
+    eventTitle: string | null;
+  }[];
+  /** 出し切れなかった投稿があるか */
+  morePosts: boolean;
 }
 
 /** ダッシュボードの例に出す出来事（設計書 決定記録 0063） */

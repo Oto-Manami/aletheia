@@ -100,6 +100,12 @@ export function workKeys(name: string, aliases: readonly string[] = []): string[
 /** 号として数える作品の種類（それ以外は番組の回。閲覧サイトの source/regular.ts と同じ） */
 const PUBLICATION_SUBTYPES = new Set(["magazine", "series", "book", "photobook"]);
 
+/**
+ * 素材の文字に名前があっても、候補にしない作品の種類。ファンクラブの名前は、公演の先行受付など
+ * ほかの仕事の告知にも出るため（設計書 決定記録 0099）
+ */
+const NOT_BY_MATERIAL = new Set(["fanclub"]);
+
 /** 名前でまとめる出来事の種類 */
 const EPISODE_KINDS = new Set(["episode", "publication"]);
 
@@ -162,7 +168,8 @@ export function fitsWork(kind: string, subtype: string | null): boolean {
  * 出来事を、まとめる候補ごとに分ける。
  * - 本体（part_of で紐付いた動画・誌面）の発信者が作品なら、その作品（初めから選ぶ。決定記録 0083）
  * - 番組の回・掲載: 題名から読んだ名前が作品の名前・別名と同じなら、その作品（初めから選ぶ）。違えば同じ名前どうし
- * - 紐付いた素材の文字に作品の名前・別名があれば、その作品の候補（初めは選ばない。決定記録 0082）
+ * - 紐付いた素材の文字に作品の名前・別名があれば、その作品の候補（初めは選ばない。決定記録 0082）。
+ *   ファンクラブは除く（決定記録 0099）
  * - どの種類でも、題名に作品の名前・別名を含むものは、その作品の候補（初めは選ばない。いちばん長い名前で合うもの）
  * 並びは、既にある作品 → 同じ名前が 2 件以上 → 1 件だけ。同じ段は件数の多い順・新しい順
  */
@@ -216,7 +223,12 @@ export function groupForWorks(
     // その回の話題であることが多い。決定記録 0082）
     const inMaterial = exact
       ? []
-      : candidates.filter(({ keys }) => materialK && keys.some((k) => materialK.includes(k)));
+      : candidates.filter(
+          ({ work, keys }) =>
+            materialK &&
+            !NOT_BY_MATERIAL.has(work.subtype ?? "") &&
+            keys.some((k) => materialK.includes(k)),
+        );
     const fromMaterial =
       inMaterial.length === 1
         ? inMaterial[0]

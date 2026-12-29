@@ -21,6 +21,13 @@ interface WorkView {
     file_asset_id: string | null;
   }[];
   more_images: boolean;
+  posts_without_images: {
+    id: string;
+    title: string | null;
+    channel_name: string;
+    event_id: string | null;
+  }[];
+  more_posts: boolean;
 }
 
 async function id(ctx: Ctx, query: string, params: unknown[] = []): Promise<string> {
@@ -399,6 +406,74 @@ describe("作品の画面", () => {
       expect((await find("冠番組 1")).map((e) => e.id)).toEqual([s.ep1]);
       expect((await find("冠番組 9")).map((e) => e.id)).toEqual([]);
       expect((await find("冠番組")).find((e) => e.id === s.ep2)?.episode_number).toBe(2);
+    }));
+
+  it("作品が発信した投稿のうち、画像の無いもの（記録だけの投稿）を新しい順に返す（決定記録 0099）", () =>
+    withApi(async (ctx) => {
+      const s = await setup(ctx);
+      const club = await id(
+        ctx,
+        `insert into public.entities (type, subtype, canonical_name, classification)
+         values ('work', 'fanclub', '架空のファンクラブ', 'public') returning id`,
+      );
+      const channel = await id(
+        ctx,
+        `insert into public.channels (key, name, kind, owner_entity_id, availability, item_unit, classification)
+         values ('fanclub:sample', 'ファンクラブ（見本）', 'fanclub', $1, 'paid', 'post', 'public') returning id`,
+        [club],
+      );
+      const post = (ext: string, date: string) =>
+        id(
+          ctx,
+          `insert into public.posts (channel_id, external_id, title, published_date, published_date_precision, classification)
+           values ($1, $2, $3, $4, 'day', 'public') returning id`,
+          [channel, ext, `架空の記録 ${ext}`, date],
+        );
+      const older = await post("1", "2026-10-01");
+      const newer = await post("2", "2026-10-02");
+      const withImage = await post("3", "2026-10-03");
+      await ctx.c.query(
+        `insert into public.assets (post_id, position, media_type, sha256, classification)
+         values ($1, 1, 'image', $2, 'public')`,
+        [withImage, "e".repeat(64)],
+      );
+      // ほかの仕事の出来事に紐付けても、ファンクラブの画面に残る。却下した紐付けは出さない
+      await ctx.c.query(
+        `insert into public.links (from_type, from_id, to_type, to_id, role, origin, review_state, classification)
+         values ('post', $1, 'event', $3, 'about', 'human', 'accepted', 'public'),
+                ('post', $2, 'event', $3, 'about', 'human', 'rejected', 'public')`,
+        [newer, older, s.ep1],
+      );
+      const v = (await (await ctx.call("GET", `/works/${club}`)).json()) as WorkView;
+      expect(v.posts_without_images.map((p) => [p.id, p.channel_name, p.event_id])).toEqual([
+        [newer, "ファンクラブ（見本）", s.ep1],
+        [older, "ファンクラブ（見本）", null],
+      ]);
+      expect(v.more_posts).toBe(false);
+      expect(v.images.map((i) => i.post_id)).toEqual([withImage]);
+      // 作品が発信していない投稿は混ざらない
+      const program = (await (await ctx.call("GET", `/works/${s.program}`)).json()) as WorkView;
+      expect(program.posts_without_images).toEqual([]);
+    }));
+
+  it("ファンクラブの企画は番組の回と同じ種類で作り、出演の役割は「出演」にする（決定記録 0099）", () =>
+    withApi(async (ctx) => {
+      await setup(ctx);
+      const club = await id(
+        ctx,
+        `insert into public.entities (type, subtype, canonical_name, classification)
+         values ('work', 'fanclub', '架空のファンクラブ', 'public') returning id`,
+      );
+      const res = await ctx.call("POST", `/works/${club}/episodes`, {
+        episodes: [{ date: "2026-10-01", title: "架空の季節の企画" }],
+      });
+      expect(res.status).toBe(201);
+      const { rows } = await ctx.c.query(
+        `select e.kind, e.title, p.role from public.events e
+         join public.event_participants p on p.event_id = e.id where e.work_id = $1`,
+        [club],
+      );
+      expect(rows).toEqual([{ kind: "episode", title: "架空の季節の企画", role: "performer" }]);
     }));
 
   it("まとめて作るときの形の誤り・権限", () =>
