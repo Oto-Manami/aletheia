@@ -46,7 +46,9 @@ export interface Ctx {
 /** テストごとにトランザクションを張り、API もその中で動かし、最後に取り消す */
 export async function withApi(
   fn: (ctx: Ctx) => Promise<void>,
-  options: Pick<AppOptions, "thumbnailCache" | "thumbnailFiles"> & { roleCache?: RoleCache } = {},
+  options: Pick<AppOptions, "thumbnailCache" | "thumbnailFiles" | "mirrorDir"> & {
+    roleCache?: RoleCache;
+  } = {},
 ): Promise<void> {
   const trx = await root.startTransaction().execute();
   try {
@@ -62,6 +64,7 @@ export async function withApi(
       {
         ...(options.thumbnailCache ? { thumbnailCache: options.thumbnailCache } : {}),
         ...(options.thumbnailFiles ? { thumbnailFiles: options.thumbnailFiles } : {}),
+        ...(options.mirrorDir ? { mirrorDir: options.mirrorDir } : {}),
       },
     );
     const call: Ctx["call"] = (method, path, body, token = SERVICE_TOKEN) =>

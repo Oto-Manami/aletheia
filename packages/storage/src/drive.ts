@@ -6,6 +6,7 @@
 import { rechunk } from "./stream.ts";
 import type {
   FileEntry,
+  FileRange,
   FileStore,
   FolderEntry,
   FolderPath,
@@ -311,6 +312,30 @@ export class DriveFileStore implements FileStore, FolderStore {
     });
     if (!res.ok) throw new DriveError(res.status, `Drive のファイルを読めません（${res.status}）`);
     return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async openRange(key: string, start: number, end?: number): Promise<FileRange | null> {
+    const res = await this.fetch(`${API}/files/${encodeURIComponent(key)}?alt=media`, {
+      headers: {
+        authorization: `Bearer ${await this.accessToken()}`,
+        range: `bytes=${start}-${end ?? ""}`,
+      },
+    });
+    if (res.status === 416) {
+      await res.body?.cancel();
+      return null;
+    }
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
+    if (res.status !== 206 || !range || !res.body) {
+      await res.body?.cancel();
+      throw new DriveError(res.status, `Drive のファイルの一部を読めません（${res.status}）`);
+    }
+    return {
+      body: res.body,
+      start: Number(range[1]),
+      end: Number(range[2]),
+      size: Number(range[3]),
+    };
   }
 
   async listFolders(folder: FolderPath): Promise<FolderEntry[]> {

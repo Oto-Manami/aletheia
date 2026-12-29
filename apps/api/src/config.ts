@@ -49,6 +49,11 @@ const schema = z.object({
   STAGING_CLEANUP_JOB: z.enum(["on", "off"]).default("on"),
   /** 仮置きの片付けで、置いてから何日たったものを移すか（それより新しいものは、下書きを作る途中かもしれない） */
   STAGING_CLEANUP_DAYS: z.coerce.number().int().min(1).default(7),
+  /**
+   * この機械のファイルの控え（ops/file-mirror）の場所。動画の再生で、同じファイルがあればここから読む
+   * （決定記録 0097）。無ければ保存先から読む。off で使わない
+   */
+  MEDIA_MIRROR_DIR: z.string().default(join(homedir(), "file-mirror", "current")),
   /** ファイルの保存先。drive（本番）か local（開発用。手元のフォルダ） */
   FILE_STORE: z.enum(["drive", "local"]).default("local"),
   LOCAL_STORE_DIR: z.string().default(".files"),

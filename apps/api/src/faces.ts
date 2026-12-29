@@ -88,7 +88,7 @@ export function compactName(name: string): string {
 }
 
 /** 人物（統合済みでないもの）を、空白を除いた正式名で引けるようにする */
-async function personsByName(db: Database): Promise<Map<string, string>> {
+export async function personsByName(db: Database): Promise<Map<string, string>> {
   const rows = await db
     .selectFrom("entities")
     .select(["id", "canonical_name"])
