@@ -427,7 +427,7 @@ describe("顔認識の候補", () => {
         model: MODEL,
         images: [
           { sha256: SHA_A, faces: [face([["試験 花子", 0.6]])] },
-          { sha256: SHA_B, faces: [face([["試験 次郎", 0.6]])] },
+          { sha256: SHA_B, faces: [face([["試験 花子", 0.6]])] },
         ],
       });
       const review = await json<{ total_pending: number; items: ReviewItem[] }>(
@@ -435,6 +435,17 @@ describe("顔認識の候補", () => {
       );
       expect(review.total_pending).toBe(1);
       expect(review.items.map((i) => i.sha256)).toEqual([SHA_A]);
+
+      // 人ごとの残りの数も、その人の一覧に出る顔の数と同じ（出ない顔を数えない）
+      const top = review.items[0]!.candidates[0]!.entity_id;
+      const mine = await json<{ items: ReviewItem[] }>(
+        await ctx.call("GET", `/faces/review?entity_id=${top}`),
+      );
+      const stats = await json<{ people: { entity_id: string; pending: number }[] }>(
+        await ctx.call("GET", "/faces/stats"),
+      );
+      expect(mine.items).toHaveLength(1);
+      expect(stats.people).toMatchObject([{ entity_id: top, pending: 1 }]);
     });
   });
 
