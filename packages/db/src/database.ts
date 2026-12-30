@@ -466,6 +466,26 @@ export interface FaceDetections {
   updated_at: Generated<Timestamp>;
 }
 
+export interface FaceLearningRuns {
+  adopted: boolean;
+  classification: Generated<Classification>;
+  created_at: Generated<Timestamp>;
+  holdout_faces: number;
+  id: Generated<string>;
+  judged: number;
+  method: string | null;
+  model: string;
+  next_after: number;
+  people: Generated<Json>;
+  results: Json;
+  tagged_people: Generated<number>;
+  threshold: Numeric;
+  tried_at: Timestamp;
+  updated_at: Generated<Timestamp>;
+  version_after: string | null;
+  version_before: string | null;
+}
+
 export interface IntakeItems {
   /**
    * 承認で事実の層に足したもの（承認の取り消しに使う。決定記録 0075）
@@ -902,6 +922,7 @@ export interface DB {
   event_participants: EventParticipants;
   events: Events;
   face_detections: FaceDetections;
+  face_learning_runs: FaceLearningRuns;
   intake_items: IntakeItems;
   job_runs: JobRuns;
   jobs: Jobs;

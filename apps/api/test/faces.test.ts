@@ -589,6 +589,256 @@ describe("顔認識の候補", () => {
     });
   });
 
+  it("確かめると精度に効く顔から先に出し、理由を添える（決定記録 0100）", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await insert(ctx.c, "public.entities", {
+        type: "person",
+        canonical_name: "架空 次郎",
+        classification: "public",
+      });
+      await imageAsset(ctx, d, SHA_A, 1);
+      await imageAsset(ctx, d, SHA_B, 2);
+      const at = (n: number, size = 100): [number, number, number, number] => [
+        n * 200,
+        0,
+        n * 200 + size,
+        size,
+      ];
+      // 「試験 花子」は、採用した顔が 20 件ある（参照は足りている）
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_B,
+            faces: Array.from({ length: 20 }, (_, n) => face([["試験 花子", 0.6]], at(n))),
+          },
+        ],
+      });
+      const known = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      await json(
+        await ctx.call("POST", "/faces/decide", {
+          items: known.items.map((i) => ({ id: i.id, decision: "accept" })),
+        }),
+      );
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [
+          {
+            sha256: SHA_A,
+            faces: [
+              // 1 位と 2 位が離れていて、参照も足りている
+              face(
+                [
+                  ["試験 花子", 0.7],
+                  ["架空 次郎", 0.2],
+                ],
+                at(0),
+              ),
+              // 取り違えやすい
+              face(
+                [
+                  ["試験 花子", 0.5],
+                  ["架空 次郎", 0.48],
+                ],
+                at(1),
+              ),
+              // 参照が少ない人
+              face(
+                [
+                  ["架空 次郎", 0.6],
+                  ["試験 花子", 0.3],
+                ],
+                at(2),
+              ),
+              // 参照が少なく、取り違えやすい
+              face(
+                [
+                  ["架空 次郎", 0.45],
+                  ["試験 花子", 0.44],
+                ],
+                at(3),
+              ),
+              // 小さくて参照に足せない
+              face(
+                [
+                  ["架空 次郎", 0.45],
+                  ["試験 花子", 0.44],
+                ],
+                at(4, 30),
+              ),
+              // 参照とほとんど同じ
+              face(
+                [
+                  ["架空 次郎", 0.9],
+                  ["試験 花子", 0.2],
+                ],
+                at(5),
+              ),
+              // どの人物でもない名前（参照を足しようがない）
+              face(
+                [
+                  ["だれか", 0.6],
+                  ["試験 花子", 0.2],
+                ],
+                at(6),
+              ),
+            ],
+          },
+        ],
+      });
+      type Item = ReviewItem & { bbox: number[]; reasons: string[] };
+      const review = await json<{ items: Item[] }>(await ctx.call("GET", "/faces/review"));
+      expect(review.items).toHaveLength(7);
+      const nth = (i: Item) => i.bbox[0]! / 200;
+      // 無作為に混ぜたものを除けば、効く順
+      const chosen = review.items.filter((i) => !i.reasons.includes("random"));
+      const order = [3, 2, 1, 4, 0, 5, 6].filter((n) => chosen.some((i) => nth(i) === n));
+      const useful = chosen.filter((i) => i.reasons.length > 0);
+      expect(useful.map(nth)).toEqual(order.filter((n) => [3, 2, 1].includes(n)));
+      const expected: Record<number, string[]> = {
+        3: ["close", "few"],
+        2: ["few"],
+        1: ["close"],
+        0: [],
+        4: [],
+        5: [],
+        6: [],
+      };
+      for (const i of chosen) expect(i.reasons, `${nth(i)} 番目の顔`).toEqual(expected[nth(i)]);
+
+      // 人を絞ると、無作為のものは混ぜない
+      const jiro = review.items.find((i) => nth(i) === 2)!.candidates[0]!.entity_id;
+      const mine = await json<{ items: Item[] }>(
+        await ctx.call("GET", `/faces/review?entity_id=${jiro}`),
+      );
+      expect(mine.items.map(nth)).toEqual([3, 2, 4, 5]);
+    });
+  });
+
+  it("5 件に 1 件は、無作為に選んだ顔を混ぜる", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      await imageAsset(ctx, d, SHA_B, 2);
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [SHA_A, SHA_B].map((sha, k) => ({
+          sha256: sha,
+          faces: Array.from({ length: 50 }, (_, n) =>
+            face([["試験 花子", 0.3 + (k * 50 + n) / 1000]], [n * 200, 0, n * 200 + 100, 100]),
+          ),
+        })),
+      });
+      const review = await json<{ items: { id: string; reasons: string[] }[] }>(
+        await ctx.call("GET", "/faces/review?limit=200"),
+      );
+      expect(new Set(review.items.map((i) => i.id)).size).toBe(100);
+      const random = review.items.flatMap((i, n) => (i.reasons.includes("random") ? [n + 1] : []));
+      // どちらの顔も残っている間は、ちょうど 5 件ごと
+      expect(random.length).toBeGreaterThan(0);
+      const both = Math.min(random.length * 5, Math.floor((100 - random.length) / 4) * 5);
+      expect(random.filter((n) => n <= both)).toEqual(
+        Array.from({ length: both / 5 }, (_, n) => (n + 1) * 5),
+      );
+    });
+  });
+
+  it("参照を育てるのを試した結果を残し、確かめた顔の今の数と一緒に新しい順に返す（決定記録 0100）", async () => {
+    await withApi(async (ctx) => {
+      const d = await seed(ctx.c);
+      await imageAsset(ctx, d, SHA_A, 1);
+      const run = {
+        tried_at: "2026-10-12T05:41:00+09:00",
+        model: MODEL,
+        threshold: 0.3,
+        version_before: null,
+        version_after: "r1a2b3c4",
+        adopted: true,
+        method: "both",
+        judged: 120,
+        next_after: 30,
+        holdout_faces: 25,
+        tagged_people: 60,
+        results: {
+          official: { hits: 15, wrong: 6, missed: 1, found: 48 },
+          current: { hits: 15, wrong: 6, missed: 1, found: 48 },
+          candidate: { hits: 18, wrong: 2, missed: 0, found: 55 },
+        },
+        people: [
+          {
+            label: "試験花子", // 名前の空白は問わない
+            references: 8,
+            negatives: 3,
+            faces: 12,
+            hits: { official: 9, current: 9, candidate: 11 },
+            wrong: { official: 4, current: 4, candidate: 1 },
+            tagged: 40,
+            found: { official: 33, current: 33, candidate: 37 },
+          },
+          {
+            label: "だれか",
+            references: 0,
+            negatives: 0,
+            faces: 1,
+            hits: { official: 0, current: 0, candidate: 0 },
+            wrong: { official: 1, current: 1, candidate: 1 },
+            tagged: 0,
+            found: { official: 0, current: 0, candidate: 0 },
+          },
+        ],
+      };
+      const empty = await json(await ctx.call("GET", "/faces/learning-runs"));
+      expect(empty).toEqual({ judged: 0, items: [] });
+      expect(await json(await ctx.call("POST", "/faces/learning-runs", run), 201)).toEqual({
+        created: true,
+      });
+      // 送り直しても増えない
+      expect(await json(await ctx.call("POST", "/faces/learning-runs", run))).toEqual({
+        created: false,
+      });
+      await json(
+        await ctx.call("POST", "/faces/learning-runs", {
+          ...run,
+          tried_at: "2026-10-20T05:41:00+09:00",
+          adopted: false,
+          version_before: "r1a2b3c4",
+        }),
+        201,
+      );
+      await ctx.call("POST", "/faces/detections", {
+        model: MODEL,
+        images: [{ sha256: SHA_A, faces: [face([["試験 花子", 0.6]])] }],
+      });
+      const review = await json<{ items: ReviewItem[] }>(await ctx.call("GET", "/faces/review"));
+      await ctx.call("POST", "/faces/decide", {
+        items: [{ id: review.items[0]!.id, decision: "reject" }],
+      });
+
+      const got = await json<{
+        judged: number;
+        items: {
+          adopted: boolean;
+          version_before: string | null;
+          results: unknown;
+          people: { label: string; entity_id: string | null }[];
+        }[];
+      }>(await ctx.call("GET", "/faces/learning-runs"));
+      expect(got.judged).toBe(1);
+      expect(got.items.map((i) => i.adopted)).toEqual([false, true]);
+      expect(got.items[1]).toMatchObject({
+        version_before: null,
+        tagged_people: 60,
+        results: run.results,
+      });
+      expect(got.items[1]!.people.map((p) => p.entity_id !== null)).toEqual([true, false]);
+
+      expect((await ctx.call("POST", "/faces/learning-runs", { ...run, judged: -1 })).status).toBe(
+        400,
+      );
+    });
+  });
+
   it("閲覧者は見られず、作業者はワーカーの書き込みができない", async () => {
     await withApi(async (ctx) => {
       await seed(ctx.c);
@@ -602,6 +852,9 @@ describe("顔認識の候補", () => {
       expect((await ctx.call("GET", "/faces/stats", undefined, viewer)).status).toBe(403);
       expect((await ctx.call("GET", "/faces/decided", undefined, viewer)).status).toBe(403);
       expect((await ctx.call("GET", "/faces/labels", undefined, worker)).status).toBe(403);
+      expect((await ctx.call("GET", "/faces/learning-runs", undefined, viewer)).status).toBe(403);
+      expect((await ctx.call("GET", "/faces/learning-runs", undefined, worker)).status).toBe(200);
+      expect((await ctx.call("POST", "/faces/learning-runs", {}, worker)).status).toBe(403);
       expect(
         (
           await ctx.call(

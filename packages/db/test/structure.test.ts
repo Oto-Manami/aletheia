@@ -44,6 +44,7 @@ describe("公開スキーマのすべての表", () => {
         "coverage_candidates",
         "merge_candidates",
         "face_detections",
+        "face_learning_runs",
         "video_scans",
         "video_reviews",
         "video_appearances",

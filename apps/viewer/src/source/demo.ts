@@ -21,6 +21,7 @@ import { proposeSubjectLinks } from "@aletheia/intake/mentions";
 import { hasOnlyAuthor } from "./tags.ts";
 import { draftTitle, draftWarnings, reviewReasons, untaggedImages } from "./summarize.ts";
 import { DemoEvents } from "./demo-events.ts";
+import { DEMO_FACE_RUNS } from "./demo-faces.ts";
 import { DemoLinking } from "./demo-linking.ts";
 import { DemoVideos } from "./demo-videos.ts";
 import type { EpisodeRow } from "./regular.ts";
@@ -55,6 +56,7 @@ import {
   type DuplicatePair,
   type FaceDecidedItem,
   type FaceDecision,
+  type FaceLearningRun,
   type FaceReviewItem,
   type FaceStats,
   type IntakeState,
@@ -304,6 +306,7 @@ export class DemoSource implements ArchiveSource {
       n: number,
       candidates: { entityId: string; label: string; score: number }[],
       bbox: [number, number, number, number],
+      reasons: FaceReviewItem["reasons"] = [],
     ): FaceReviewItem => ({
       id: `f1000000-0000-4000-8000-00000000000${n}`,
       model: "demo",
@@ -319,6 +322,7 @@ export class DemoSource implements ArchiveSource {
         },
       ],
       tagged: [],
+      reasons,
     });
     return [
       face(
@@ -336,6 +340,7 @@ export class DemoSource implements ArchiveSource {
           { ...yui!, score: 0.45 },
         ],
         [120, 140, 260, 320],
+        ["close", "few"],
       ),
       face(
         3,
@@ -344,6 +349,7 @@ export class DemoSource implements ArchiveSource {
           { ...hanako!, score: 0.2 },
         ],
         [520, 100, 660, 280],
+        ["random"],
       ),
     ];
   }
@@ -459,7 +465,16 @@ export class DemoSource implements ArchiveSource {
       candidates: face.candidates,
       assets: face.assets,
       tagged: face.tagged,
+      reasons: face.reasons,
     });
+  }
+
+  /** お手本を育てるのを試した結果（架空。テストでは入れ替えられる。決定記録 0100） */
+  faceRuns: FaceLearningRun[] = DEMO_FACE_RUNS;
+
+  async faceLearning(): Promise<{ judged: number; runs: FaceLearningRun[] }> {
+    await this.delay();
+    return { judged: 212 + this.facesDecided.length, runs: structuredClone(this.faceRuns) };
   }
 
   async decideDuplicate(id: string): Promise<void> {

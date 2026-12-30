@@ -1,4 +1,4 @@
-// 顔認識の候補（設計書 決定記録 0085・0087）
+// 顔認識の候補（設計書 決定記録 0085・0087・0100）
 //
 // | メソッド | パス                | 内容                                                                     |
 // |----------|---------------------|--------------------------------------------------------------------------|
@@ -10,6 +10,8 @@
 // | GET      | /faces/decided      | 判定済みの顔（確かめた新しい順。誰が・いつ。作業者・運営者）             |
 // | POST     | /faces/:id/undo     | 判定を取り消し、確かめていない顔に戻す（作業者・運営者）                 |
 // | GET      | /faces/labels       | 確かめた顔の枠と、決めた人（ワーカーが参照を育てる・答え合わせに使う）   |
+// | POST     | /faces/learning-runs | 参照を育てるのを試した結果を書き込む（ワーカー）                        |
+// | GET      | /faces/learning-runs | 試した結果（新しい順）と、確かめた顔の今の数（作業者・運営者）          |
 //
 // - 画像はファイルの中身（SHA-256）で指す。ワーカーはサーバーのファイルの控えから同じ中身の画像を読む
 // - 顔の特徴量は受け取らない・持たない。候補の人は名前（label）で受け取り、人物に引き当てる
@@ -75,6 +77,52 @@ const decideBody = z.object({
     .min(1)
     .max(200),
 });
+
+const faceCount = z.number().int().min(0).max(10_000_000);
+const learningScore = z.object({
+  hits: faceCount,
+  wrong: faceCount,
+  missed: faceCount,
+  found: faceCount,
+});
+const perStage = z.object({ official: faceCount, current: faceCount, candidate: faceCount });
+
+/** 参照を育てるのを試した結果（数だけ。決定記録 0100） */
+const learningRunBody = z.object({
+  tried_at: z.iso.datetime({ offset: true }),
+  model,
+  threshold: z.number().min(-1).max(1),
+  version_before: z.string().trim().min(1).max(100).nullable(),
+  version_after: z.string().trim().min(1).max(100).nullable(),
+  adopted: z.boolean(),
+  method: z.enum(["official", "references", "negatives", "both"]).nullable(),
+  judged: faceCount,
+  next_after: z.number().int().positive().max(100_000),
+  holdout_faces: faceCount,
+  tagged_people: faceCount,
+  results: z.object({
+    official: learningScore,
+    current: learningScore,
+    candidate: learningScore,
+  }),
+  people: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(200),
+        references: faceCount,
+        negatives: faceCount,
+        faces: faceCount,
+        hits: perStage,
+        wrong: perStage,
+        tagged: faceCount,
+        found: perStage,
+      }),
+    )
+    .max(500),
+});
+
+/** 試した結果を返す数 */
+const LEARNING_RUNS = 20;
 
 export interface Candidate {
   entity_id: string | null;
@@ -178,6 +226,101 @@ interface FaceRow {
   image_width: number | null;
   image_height: number | null;
   candidates: unknown;
+}
+
+/**
+ * 確かめると精度に効く顔を先にする点数の決め方（決定記録 0100）。類似度はコサイン類似度
+ *
+ * - 取り違えやすさ（0〜1）: 候補の 1 位と 2 位が近いほど高い。1 位の類似度が低いものは、知らない人の
+ *   ことが多いので控えめにする
+ * - 参照の足りなさ（0〜1）: 1 位の人の、確かめて採用した顔が少ないほど高い
+ * - 参照に足せない小さい顔・参照とほとんど同じ顔は、後ろに回す
+ */
+const PRIORITY = {
+  /** 1 位と 2 位の差がこれ以上なら、取り違えやすさは 0 */
+  margin: 0.15,
+  /** 1 位の類似度がこの間で、取り違えやすさを 0 倍から 1 倍にする */
+  lowScore: 0.25,
+  sureScore: 0.4,
+  /** 採用した顔がこの数で、参照は足りているとみなす（ワーカーが 1 人に足す上限と同じ） */
+  enough: 20,
+  /** 短い辺がこれ未満の顔（画素）は、参照に足せない（ワーカーと同じ） */
+  smallFace: 40,
+  /** 参照とこれ以上似ている顔は、参照に足しても変わらない（ワーカーと同じ） */
+  sameAsReference: 0.85,
+} as const;
+
+/** 「確かめる」で、無作為に選んだ顔を混ぜる割合（この数に 1 件） */
+const RANDOM_EVERY = 5;
+
+type ReviewReason = "close" | "few" | "random";
+
+/**
+ * 確かめていない顔を、確かめると精度に効く順に。人を絞らないときは 5 件に 1 件を無作為に混ぜる
+ * （難しい顔だけを確かめると、ワーカーの答え合わせの顔も難しいものに偏るため）
+ */
+async function pendingFaces(
+  db: Database,
+  entityId: string | null,
+  limit: number,
+): Promise<{ face: FaceRow; reasons: ReviewReason[] }[]> {
+  const { rows } = await sql<
+    FaceRow & { close: boolean; few: boolean; random: boolean; useful: boolean }
+  >`
+    with known as (
+      select chosen_entity_id::text as entity_id, count(*)::int as n
+      from public.face_detections where state = 'accepted' group by 1
+    ), pending as (
+      select f.*,
+        coalesce((f.candidates -> 0 ->> 'score')::float8, 0) as first_score,
+        coalesce((f.candidates -> 1 ->> 'score')::float8, 0) as second_score,
+        least(f.bbox_right - f.bbox_left, f.bbox_bottom - f.bbox_top) as size,
+        -- 人物に引き当たらない名前には、参照を足しようがない
+        case when f.candidates -> 0 ->> 'entity_id' is null then ${PRIORITY.enough}::int
+          else coalesce(k.n, 0) end as known,
+        ${entityId}::uuid is null
+          and mod(abs(hashtext(f.id::text)::bigint), ${RANDOM_EVERY}::int) = 0 as random
+      from public.face_detections f
+      left join known k on k.entity_id = f.candidates -> 0 ->> 'entity_id'
+      -- 原本を保存している素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087。
+      -- 記録だけの素材にしか無い画像は、同じ画像を保存している方で確かめる）
+      where f.state = 'pending' and ${storedImageExists}
+        and (${entityId}::text is null or f.candidates -> 0 ->> 'entity_id' = ${entityId}::text)
+    ), scored as (
+      select p.*,
+        greatest(0, 1 - (first_score - second_score) / ${PRIORITY.margin}::float8)
+          * least(1, greatest(0, (first_score - ${PRIORITY.lowScore}::float8)
+              / ${PRIORITY.sureScore - PRIORITY.lowScore}::float8)) as closeness,
+        greatest(0, 1 - known / ${PRIORITY.enough}::float8) as need,
+        size >= ${PRIORITY.smallFace}::int
+          and first_score < ${PRIORITY.sameAsReference}::float8 as useful
+      from pending p
+    ), ranked as (
+      select s.*, row_number() over (
+        partition by random
+        order by case when random then 0
+            else closeness + need - case when useful then 0 else 1 end end desc,
+          case when random then md5(id::text) end, created_at desc, id
+      ) as n
+      from scored s
+    )
+    select id, image_sha256, model, face_index, bbox_left, bbox_top, bbox_right, bbox_bottom,
+      image_width, image_height, candidates, random, useful,
+      closeness >= 0.5 as close, need >= 0.5 as few
+    from ranked
+    -- 無作為の n 件目は 5n 番目に、ほかはその間に並べる
+    order by case when random then n * ${RANDOM_EVERY}::int
+      else n + (n - 1) / ${RANDOM_EVERY - 1}::int end
+    limit ${limit}
+  `.execute(db);
+  return rows.map(({ close, few, random, useful, ...face }) => ({
+    face,
+    reasons: random
+      ? ["random"]
+      : useful
+        ? [...(close ? (["close"] as const) : []), ...(few ? (["few"] as const) : [])]
+        : [],
+  }));
 }
 
 /** 顔に、同じ中身の素材と、その画像に既に付いている「写っている人」を添える */
@@ -409,28 +552,82 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
     });
   });
 
-  /** 確かめていない顔（新しい順）。?entity_id= でその人が 1 位の候補の顔だけ */
+  /**
+   * 参照を育てるのを試した結果を書き込む（ワーカー）。同じ結果（試した日時とモデル）を送り直しても
+   * 増えない
+   */
+  app.post("/faces/learning-runs", async (c) => {
+    assertAdmin(c.get("actor"));
+    const body = learningRunBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      throw new HTTPException(400, { message: "形が正しくありません", cause: body.error.issues });
+    }
+    const { results, people, ...rest } = body.data;
+    const persons = await personsByName(db);
+    const row = await db
+      .insertInto("face_learning_runs")
+      .values({
+        ...rest,
+        results: JSON.stringify(results),
+        people: JSON.stringify(
+          people.map((p) => ({ ...p, entity_id: persons.get(compactName(p.label)) ?? null })),
+        ),
+      })
+      .onConflict((oc) => oc.columns(["tried_at", "model"]).doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    return c.json({ created: row !== undefined }, row ? 201 : 200);
+  });
+
+  /** 試した結果（新しい順）と、確かめた顔の今の数（次に試すまであと何件かを出すため） */
+  app.get("/faces/learning-runs", async (c) => {
+    assertWorker(c.get("actor"));
+    const [runs, judged] = await Promise.all([
+      db
+        .selectFrom("face_learning_runs")
+        .select([
+          "id",
+          "tried_at",
+          "version_before",
+          "version_after",
+          "adopted",
+          "method",
+          "judged",
+          "next_after",
+          "holdout_faces",
+          "tagged_people",
+          "results",
+          "people",
+        ])
+        .orderBy("tried_at", "desc")
+        .limit(LEARNING_RUNS)
+        .execute(),
+      db
+        .selectFrom("face_detections")
+        .select((eb) => eb.fn.countAll<string>().as("n"))
+        .where("state", "in", ["accepted", "rejected"])
+        .executeTakeFirstOrThrow(),
+    ]);
+    return c.json({ judged: Number(judged.n), items: runs });
+  });
+
+  /** 確かめていない顔（精度に効く順。決定記録 0100）。?entity_id= でその人が 1 位の候補の顔だけ */
   app.get("/faces/review", async (c) => {
     assertWorker(c.get("actor"));
     const entity = c.req.query("entity_id");
     const entityId = entity ? z.uuid().safeParse(entity) : null;
     if (entityId && !entityId.success) badRequest("entity_id が正しくありません");
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 60) || 60, 1), 200);
-    let q = db
-      .selectFrom("face_detections as f")
-      .select(FACE_COLUMNS)
-      .where("f.state", "=", "pending")
-      // 原本を保存している素材がある画像だけ（承認の前の下書きの画像は承認の画面で扱う。決定記録 0087。
-      // 記録だけの素材にしか無い画像は、同じ画像を保存している方で確かめる）
-      .where(sql<boolean>`${storedImageExists}`);
-    if (entityId?.success) {
-      q = q.where(sql<boolean>`f.candidates -> 0 ->> 'entity_id' = ${entityId.data}`);
-    }
-    const faces = await q.orderBy("f.created_at", "desc").orderBy("f.id").limit(limit).execute();
-
+    const faces = await pendingFaces(db, entityId?.success ? entityId.data : null, limit);
+    const reasons = new Map(faces.map((f) => [f.face.id, f.reasons]));
+    const items = await describeFaces(
+      db,
+      faces.map((f) => f.face),
+    );
     return c.json({
       total_pending: await countPendingFaces(db),
-      items: await describeFaces(db, faces),
+      // なぜ先に出したか（close 取り違えやすい・few 参照が少ない・random 無作為）
+      items: items.map((i) => ({ ...i, reasons: reasons.get(i.id) ?? [] })),
     });
   });
 
