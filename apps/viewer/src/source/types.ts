@@ -105,7 +105,12 @@ export interface FaceReviewItem {
   assets: { assetId: string; postId: string | null; postTitle: string | null }[];
   /** その画像に既に付いている「写っている人」の人物の ID */
   tagged: string[];
+  /** 先に出している理由（決定記録 0100）。無ければ空 */
+  reasons: FaceReviewReason[];
 }
+
+/** close: 1 位と 2 位が近く取り違えやすい  few: お手本（参照）が少ない人  random: 無作為に選んだ */
+export type FaceReviewReason = "close" | "few" | "random";
 
 /** 判定済みの顔（決定記録 0087） */
 export interface FaceDecidedItem extends FaceReviewItem {
@@ -122,6 +127,39 @@ export interface FaceDecision {
   decision: "accept" | "reject";
   /** accept のとき選んだ人（省けば候補の 1 位） */
   entityId?: string;
+}
+
+/** 答え合わせで比べる 3 つ。公式の写真だけ・試す前のお手本・試したお手本 */
+export type FaceStage = "official" | "current" | "candidate";
+
+/** 確かめた顔からお手本（参照）を育てるのを、1 回試した結果（決定記録 0100） */
+export interface FaceLearningRun {
+  id: string;
+  triedAt: string;
+  /** 試したお手本に切り替えたか */
+  adopted: boolean;
+  /** 試した時点の、確かめた顔の数と、次に試すまでに要る数 */
+  judged: number;
+  nextAfter: number;
+  /** 答え合わせに使った、確かめた顔の数（3 つとも同じ顔で比べる） */
+  holdoutFaces: number;
+  /** 見落としを測るのに使った、人が付けた「写っている人」の数（測っていなければ 0） */
+  taggedPeople: number;
+  /** found は、写っていると分かっている人を候補に出せた数 */
+  results: Record<FaceStage, { hits: number; wrong: number; missed: number; found: number }>;
+  people: {
+    label: string;
+    /** 今使っているお手本と、「その人ではない顔」の見本の枚数 */
+    references: number;
+    negatives: number;
+    /** 答え合わせの中の、その人の顔の数 */
+    faces: number;
+    hits: Record<FaceStage, number>;
+    wrong: Record<FaceStage, number>;
+    /** 人が付けた「写っている人」の数と、そのうち候補に出せた数 */
+    tagged: number;
+    found: Record<FaceStage, number>;
+  }[];
 }
 
 /** 人ごとの確かめた結果（候補の 1 位として出た顔の数え方）と、取り違えた組 */
@@ -1507,12 +1545,14 @@ export interface ArchiveSource {
   }>;
   /** ダッシュボード（決定記録 0063） */
   getDashboard?(): Promise<Dashboard>;
-  /** 確かめていない顔（新しい順）と、全部の数。entityId でその人が候補の 1 位の顔だけ（決定記録 0087） */
+  /** 確かめていない顔（精度に効く順。決定記録 0100）と、全部の数。entityId でその人が候補の 1 位の顔だけ */
   listFaceReview?(entityId?: string): Promise<{ totalPending: number; items: FaceReviewItem[] }>;
   /** 顔ごとに「この人」「違う」を決める（作業者・運営者）。決めた数と、既に決まっていた顔を返す */
   decideFaces?(items: FaceDecision[]): Promise<{ decided: number; skipped: string[] }>;
   /** 人ごとの確かめた結果と、取り違えた組 */
   faceStats?(): Promise<FaceStats>;
+  /** お手本を育てるのを試した結果（新しい順）と、確かめた顔の今の数。API が古ければ null（決定記録 0100） */
+  faceLearning?(): Promise<{ judged: number; runs: FaceLearningRun[] } | null>;
   /** 判定済みの顔（確かめた新しい順）。before に前の頁の最後の reviewedAt を渡すと続き */
   listFaceDecided?(filter: {
     entityId?: string;

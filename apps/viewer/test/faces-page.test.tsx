@@ -3,10 +3,11 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
+import { learningNext, learningSummary } from "../src/components/FaceLearning.tsx";
 import { Ctx } from "../src/context.tsx";
 import { routes } from "../src/routes.tsx";
 import { DemoSource } from "../src/source/demo.ts";
-import type { Viewer } from "../src/source/types.ts";
+import type { FaceLearningRun, Viewer } from "../src/source/types.ts";
 
 afterEach(cleanup);
 
@@ -61,6 +62,65 @@ describe("顔認識の画面", () => {
     expect(stats.people.find((p) => p.entityId === sakura!.entityId)).toMatchObject({
       rejected: 1,
     });
+  });
+
+  it("先に出している理由を顔に添える（決定記録 0100）", async () => {
+    const source = open("/faces");
+    const [first, second] = source.faces.map((f) => f.candidates[0]!.label);
+    const card = await screen.findByRole("listitem", { name: `顔 ${second}` });
+    const reasons = within(card).getByRole("list", { name: "先に出している理由" });
+    expect(
+      within(reasons)
+        .getAllByRole("listitem")
+        .map((r) => r.textContent),
+    ).toEqual(["取り違えやすい", "お手本が少ない人"]);
+    // 理由が無ければ出さない
+    const plain = screen.getByRole("listitem", { name: `顔 ${first}` });
+    expect(within(plain).queryByRole("list", { name: "先に出している理由" })).toBeNull();
+  });
+
+  it("精度に、公式の写真だけのときと比べた結果と、次に試すまでの件数を出す（決定記録 0100）", async () => {
+    open("/faces?tab=stats");
+    const section = await screen.findByRole("region", {
+      name: "確かめた結果で、どれだけ良くなったか",
+    });
+    expect(
+      within(section).getByText("写っていると分かっている人を候補に出せた割合: 80% → 93%"),
+    ).toBeTruthy();
+    expect(within(section).getByText("候補に出した人が間違っていた顔: 11 件 → 4 件")).toBeTruthy();
+    // 試した時点で 200 件、今は 212 件。30 件たまると試す
+    expect(within(section).getByText(/あと 18 件確かめると/)).toBeTruthy();
+    const rows = within(within(section).getByRole("table", { name: "試した結果" })).getAllByRole(
+      "row",
+    );
+    expect(rows.slice(1).map((r) => within(r).getAllByRole("cell").at(-1)!.textContent)).toEqual([
+      "切り替えた",
+      "そのまま",
+    ]);
+    const people = within(section).getByRole("table", { name: "人ごとのお手本と結果" });
+    expect(within(people).getByText("68 → 76")).toBeTruthy();
+  });
+
+  it("まだ試していなければそう伝え、API が古ければ欄を出さない", async () => {
+    const show = (source: DemoSource) =>
+      render(
+        <Ctx.Provider value={{ source, viewer: worker }}>
+          <RouterProvider
+            router={createMemoryRouter(routes, { initialEntries: ["/faces?tab=stats"] })}
+          />
+        </Ctx.Provider>,
+      );
+    const none = new DemoSource(0);
+    none.faceRuns = [];
+    show(none);
+    expect(await screen.findByText(/まだ試していません/)).toBeTruthy();
+    cleanup();
+
+    const old = new DemoSource(0);
+    old.faceLearning = () => Promise.resolve(null) as never;
+    show(old);
+    await screen.findByRole("table", { name: "これまでの判定" });
+    expect(screen.queryByRole("heading", { name: /どれだけ良くなったか/ })).toBeNull();
   });
 
   it("人ごとに並べ、印を外した顔だけ「違う」にしてまとめて決める", async () => {
@@ -161,5 +221,42 @@ describe("顔認識の画面", () => {
   it("閲覧者には使えない", async () => {
     open("/faces", { ...worker, canWork: false });
     expect(await screen.findByText("顔認識の画面は、作業者と運営者が使えます。")).toBeTruthy();
+  });
+});
+
+describe("確かめた結果の比べ方（決定記録 0100）", () => {
+  const run = (adopted: boolean, taggedPeople = 50): FaceLearningRun => {
+    const score = (wrong: number, found: number) => ({ hits: 0, missed: 0, wrong, found });
+    return {
+      id: "r1",
+      triedAt: "2026-10-12T05:41:00+09:00",
+      adopted,
+      judged: 100,
+      nextAfter: 30,
+      holdoutFaces: 30,
+      taggedPeople,
+      results: { official: score(5, 40), current: score(4, 42), candidate: score(1, 47) },
+      people: [],
+    };
+  };
+
+  it("公式の写真だけのときと、今使っているお手本を比べる", () => {
+    expect(learningSummary(run(true))).toEqual([
+      "写っていると分かっている人を候補に出せた割合: 80% → 94%",
+      "候補に出した人が間違っていた顔: 5 件 → 1 件",
+    ]);
+    // 切り替えなければ、使っているのは試す前のもの
+    expect(learningSummary(run(false))).toEqual([
+      "写っていると分かっている人を候補に出せた割合: 80% → 84%",
+      "候補に出した人が間違っていた顔: 5 件 → 4 件",
+    ]);
+    // 見落としを測っていなければ、割合は出さない
+    expect(learningSummary(run(true, 0))).toEqual(["候補に出した人が間違っていた顔: 5 件 → 1 件"]);
+  });
+
+  it("次に試すまでの件数は、取り消して減ったときも数え直す", () => {
+    expect(learningNext(run(true), 100)).toContain("あと 30 件");
+    expect(learningNext(run(true), 95)).toContain("あと 35 件");
+    expect(learningNext(run(true), 130)).toBe("次の朝にまた試します。");
   });
 });
