@@ -1,6 +1,6 @@
 // 投稿したアカウントから、発信者（作品・人物・グループ）を規則で決める（設計書 決定記録 0078）
 //
-// X・YouTube・TikTok の投稿は、アカウントに関係なくサービスごとの情報源に入る（決定記録 0047）。
+// X・YouTube・TikTok・Instagram の投稿は、アカウントに関係なくサービスごとの情報源に入る（決定記録 0047）。
 // 投稿したアカウントは下書きの文脈（context）に残っているので、それを「サービス:アカウント」の形にそろえる。
 // どのアカウントが誰のものかは、エンティティの属性 accounts に持つ（コードには書かない）。
 
@@ -28,6 +28,7 @@ export function postedAccounts(draft: Pick<DraftInput, "context">): string[] {
     ["youtube", field("youtube_channel", "handle")],
     ["youtube", field("youtube_channel", "id")],
     ["tiktok", field("tiktok_author", "handle")],
+    ["instagram", field("instagram_author", "username")],
   ] as const;
   return accounts.flatMap(([service, account]) => (account ? [`${service}:${account}`] : []));
 }

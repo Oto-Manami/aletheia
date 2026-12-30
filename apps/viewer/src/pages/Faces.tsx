@@ -1,21 +1,23 @@
-// 顔認識の画面（設計書 決定記録 0085・0087）: 承認済みの画像の、写っている人の候補（AI）を確かめる。
+// 顔認識の画面（設計書 決定記録 0085・0087・0100）: 承認済みの画像の、写っている人の候補（AI）を確かめる。
 // 作業者・運営者が使う。承認待ちの下書きの候補は、承認の画面で扱う
 //
-// - 確かめる: 顔を 1 つずつ。「この人」「違う」「別の人」
+// - 確かめる: 顔を 1 つずつ。「この人」「違う」「別の人」。確かめると精度に効く顔から並ぶ
 // - 人ごと: 人を 1 人選び、その人が候補の 1 位の顔をまとめて並べる。違うものだけ外して、まとめて決める
 // - 判定済み: 決めた顔を、誰がいつ・どう決めたかと一緒に新しい順に。取り消せる
-// - 精度: 人ごとの確かめた結果と、取り違えた組
+// - 精度: 確かめた結果でどれだけ良くなったか、人ごとの確かめた結果と、取り違えた組
 
 import { ImageOff } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { BackLink } from "../components/BackLink.tsx";
+import { FaceLearning } from "../components/FaceLearning.tsx";
 import { useApp } from "../context.tsx";
 import { formatInstant } from "../format.ts";
 import type {
   FaceDecidedItem,
   FaceDecision,
   FaceReviewItem,
+  FaceReviewReason,
   FaceStats,
   PersonSummary,
 } from "../source/types.ts";
@@ -30,6 +32,13 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 const PAGE = 60;
+
+/** 先に出している理由 */
+const REASON_LABELS: Record<FaceReviewReason, string> = {
+  close: "取り違えやすい",
+  few: "お手本が少ない人",
+  random: "無作為",
+};
 
 function percent(score: number): string {
   return `${Math.round(score * 100)}%`;
@@ -256,7 +265,7 @@ function ReviewTab({ people, onDecided }: { people: PersonSummary[]; onDecided: 
       {zoom && <FaceZoom face={zoom} onClose={() => setZoom(null)} />}
       <p className="quiet">
         残り {Math.max(list.data.totalPending - done.size, 0)}{" "}
-        顔。枠で囲んだ顔が誰かを選んでください。
+        顔。枠で囲んだ顔が誰かを選んでください。確かめると精度に効く顔から並べ、無作為に選んだ顔も少し混ぜています。違う人のときは、分かれば「別の人」で選ぶと、その人のお手本になります。
       </p>
       {failure && (
         <p className="error" role="alert">
@@ -295,6 +304,15 @@ function ReviewTab({ people, onDecided }: { people: PersonSummary[]; onDecided: 
                     </li>
                   ))}
                 </ol>
+                {face.reasons.length > 0 && (
+                  <ul className="face-reasons" aria-label="先に出している理由">
+                    {face.reasons.map((r) => (
+                      <li key={r} className="tag">
+                        {REASON_LABELS[r]}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {face.tagged.length > 0 && (
                   <p className="quiet">
                     この画像に付いている人:{" "}
@@ -648,12 +666,25 @@ function DecidedList({
 }
 
 function StatsTab({ stats }: { stats: FaceStats | null }) {
+  return (
+    <>
+      <FaceLearning />
+      <StatsTables stats={stats} />
+    </>
+  );
+}
+
+function StatsTables({ stats }: { stats: FaceStats | null }) {
   if (!stats) return <p className="quiet">読み込んでいます</p>;
   if (stats.people.length === 0) return <p className="empty">まだ候補がありません。</p>;
   return (
     <>
-      <table className="works-table face-stats">
-        <caption className="quiet">候補の 1 位として出た顔の数え方</caption>
+      <h2 className="section-title">これまでの判定</h2>
+      <table className="works-table face-stats" aria-label="これまでの判定">
+        <caption className="quiet">
+          候補の 1
+          位として出た顔の、これまでの合計。取り違えやすい顔から先に確かめるので、割合は実際より低めに出ます
+        </caption>
         <thead>
           <tr>
             <th scope="col">人</th>

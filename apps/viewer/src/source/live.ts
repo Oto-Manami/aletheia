@@ -61,7 +61,9 @@ import {
   type DuplicatePair,
   type FaceDecidedItem,
   type FaceDecision,
+  type FaceLearningRun,
   type FaceReviewItem,
+  type FaceReviewReason,
   type FaceStats,
   type SimilarAsset,
   type IntakeState,
@@ -1104,6 +1106,41 @@ export class LiveSource implements ArchiveSource {
     };
   }
 
+  async faceLearning(): Promise<{ judged: number; runs: FaceLearningRun[] } | null> {
+    const r = await this.api<{
+      judged: number;
+      items: {
+        id: string;
+        tried_at: string;
+        adopted: boolean;
+        judged: number;
+        next_after: number;
+        holdout_faces: number;
+        tagged_people: number;
+        results: FaceLearningRun["results"];
+        people: FaceLearningRun["people"];
+      }[];
+    }>("GET", "/faces/learning-runs").catch((e: unknown) => {
+      if (e instanceof SourceError && e.status === 404) return null;
+      throw e;
+    });
+    if (!r) return null;
+    return {
+      judged: r.judged,
+      runs: r.items.map((i) => ({
+        id: i.id,
+        triedAt: i.tried_at,
+        adopted: i.adopted,
+        judged: i.judged,
+        nextAfter: i.next_after,
+        holdoutFaces: i.holdout_faces,
+        taggedPeople: i.tagged_people,
+        results: i.results,
+        people: i.people,
+      })),
+    };
+  }
+
   async intakeKinds(state: IntakeState): Promise<IntakeKindCount[]> {
     const { kinds } = await this.api<{ kinds?: IntakeKindCount[] }>(
       "GET",
@@ -1919,6 +1956,17 @@ export class LiveSource implements ArchiveSource {
         subject_appears: boolean;
       }[];
       more_images: boolean;
+      // API が古い間は無い
+      posts_without_images?: {
+        id: string;
+        title: string | null;
+        published_at: string | null;
+        published_date: string | null;
+        channel_name: string;
+        event_id: string | null;
+        event_title: string | null;
+      }[];
+      more_posts?: boolean;
     }>("GET", `/works/${encodeURIComponent(id)}`);
     return {
       work: r.work,
@@ -1949,6 +1997,16 @@ export class LiveSource implements ArchiveSource {
         subjectAppears: i.subject_appears,
       })),
       moreImages: r.more_images,
+      postsWithoutImages: (r.posts_without_images ?? []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        publishedAt: p.published_at,
+        publishedDate: p.published_date,
+        channelName: p.channel_name,
+        eventId: p.event_id,
+        eventTitle: p.event_title,
+      })),
+      morePosts: r.more_posts === true,
     };
   }
 
@@ -3080,6 +3138,8 @@ interface ApiFace {
   candidates: { entity_id: string | null; label: string; score: number }[];
   assets: { id: string; post_id: string | null; post_title: string | null }[];
   tagged: string[];
+  /** 確かめていない顔だけ。API が古い間は無い */
+  reasons?: FaceReviewReason[];
 }
 
 function faceFromApi(f: ApiFace): FaceReviewItem {
@@ -3096,6 +3156,7 @@ function faceFromApi(f: ApiFace): FaceReviewItem {
     })),
     assets: f.assets.map((a) => ({ assetId: a.id, postId: a.post_id, postTitle: a.post_title })),
     tagged: f.tagged,
+    reasons: f.reasons ?? [],
   };
 }
 

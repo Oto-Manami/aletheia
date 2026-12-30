@@ -82,6 +82,8 @@ const VIEW: WorkView = {
     },
   ],
   moreImages: false,
+  postsWithoutImages: [],
+  morePosts: false,
 };
 
 function open(path: string, canWork = true, view: WorkView = VIEW) {
@@ -189,6 +191,43 @@ describe("作品の画面", () => {
     await userEvent.click(screen.getByLabelText("試験 花子 が写っているものだけ"));
     expect(screen.getByRole("heading", { name: "素材 2 枚" })).toBeTruthy();
     expect(screen.getByText(/作品に直接/)).toBeTruthy();
+  });
+});
+
+describe("画像の無い投稿（決定記録 0099）", () => {
+  const post = (n: number) => ({
+    id: `t${n}`,
+    title: `見本の日記 ${n}`,
+    publishedAt: null,
+    publishedDate: "2026-10-12",
+    channelName: "ファンクラブ（見本）",
+    eventId: n === 1 ? "ev1" : null,
+    eventTitle: n === 1 ? "架空の公演" : null,
+  });
+
+  it("作品が発信した記録だけの投稿を、出どころと紐付いた出来事つきで並べる", async () => {
+    const posts = Array.from({ length: 31 }, (_, i) => post(i + 1));
+    open(`/works/${WORK_ID}`, true, { ...VIEW, postsWithoutImages: posts });
+    const region = await screen.findByRole("region", { name: "画像の無い投稿 31 件" });
+    const items = within(region).getAllByRole("listitem");
+    expect(items).toHaveLength(30);
+    expect(within(items[0]!).getByText("ファンクラブ（見本）")).toBeTruthy();
+    expect(
+      within(items[0]!)
+        .getAllByRole("link")
+        .map((l) => [l.textContent, l.getAttribute("href")]),
+    ).toEqual([
+      ["見本の日記 1", "/posts/t1"],
+      ["架空の公演", "/events/ev1"],
+    ]);
+    await userEvent.click(within(region).getByRole("button", { name: "すべて表示（ほか 1 件）" }));
+    expect(within(region).getAllByRole("listitem")).toHaveLength(31);
+  });
+
+  it("無ければ欄を出さない", async () => {
+    open(`/works/${WORK_ID}`);
+    await screen.findByRole("heading", { name: "架空の冠番組" });
+    expect(screen.queryByRole("heading", { name: /画像の無い投稿/ })).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeAccount, postedAccounts } from "../src/accounts.ts";
 
 describe("投稿したアカウント", () => {
-  it("X・YouTube・TikTok の文脈から「サービス:アカウント」を小文字で返す", () => {
+  it("X・YouTube・TikTok・Instagram の文脈から「サービス:アカウント」を小文字で返す", () => {
     expect(
       postedAccounts({
         context: { x_author: { id: "1", name: "架空の雑誌", screen_name: "Kakuu_Mag" } },
@@ -17,6 +17,9 @@ describe("投稿したアカウント", () => {
     expect(postedAccounts({ context: { tiktok_author: { handle: "kakuu" } } })).toEqual([
       "tiktok:kakuu",
     ]);
+    expect(
+      postedAccounts({ context: { instagram_author: { username: "Kakuu.Official" } } }),
+    ).toEqual(["instagram:kakuu.official"]);
     expect(postedAccounts({})).toEqual([]);
     expect(postedAccounts({ context: { x_author: "壊れた値" } })).toEqual([]);
   });

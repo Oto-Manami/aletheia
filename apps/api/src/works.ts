@@ -13,6 +13,7 @@
 // - 作品を発信者（author）・主題（subject）として指す投稿・素材の画像、持ち主が作品の情報源の投稿の画像、
 //   作品に載っているシリーズ（serialized_in）を指す素材の画像（雑誌の Web 版の記事・公式アカウントの投稿など。
 //   決定記録 0078）
+// 作品が発信した投稿のうち画像の無いもの（記録だけの投稿・動画など）は、一覧で返す（決定記録 0099）。
 // 作品を作るのは、これまでどおり POST /entities（events.ts）。
 // 楽曲・シングル・アルバム・MV は楽曲の画面で扱い、一覧に出さない（決定記録 0066）。
 
@@ -72,6 +73,13 @@ const episodesBody = z.object({
 
 /** 号として数える作品の種類（それ以外は番組の回。閲覧サイトの source/regular.ts と同じ） */
 const PUBLICATION_SUBTYPES = new Set(["magazine", "series", "book", "photobook"]);
+
+/** 回・号に付ける出演の役割の既定値（閲覧サイトの source/regular.ts と同じ） */
+function defaultRoleOf(subtype: string | null): string {
+  if (PUBLICATION_SUBTYPES.has(subtype ?? "")) return "model";
+  // ファンクラブの企画は、番組のレギュラーではない（設計書 決定記録 0099）
+  return subtype === "fanclub" ? "performer" : "regular";
+}
 
 const todayJst = () =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
@@ -176,6 +184,53 @@ function imagesOf(workId: string, subjectId: string | null) {
   `;
 }
 
+/** 画像の無い投稿を返す数の上限 */
+const TEXT_POST_LIMIT = 300;
+
+/**
+ * 作品が発信した投稿（持ち主が作品の情報源の投稿と、作品を発信者として指す投稿）のうち、画像の無いもの。
+ * ファイルを残せず記録だけにした投稿は、画像の並びに出ないため（設計書 決定記録 0099）
+ */
+function postsWithoutImagesOf(workId: string) {
+  return sql<{
+    id: string;
+    title: string | null;
+    published_at: string | null;
+    published_date: string | null;
+    channel_name: string;
+    event_id: string | null;
+    event_title: string | null;
+  }>`
+    select p.id, public.display_title(p) as title, p.published_at::text as published_at,
+      p.published_date::text as published_date, ch.name as channel_name,
+      ev.id as event_id, ev.title as event_title
+    from public.posts p
+    join public.channels ch on ch.id = p.channel_id
+    -- 紐付いた出来事（2 つ以上あれば、日付の新しいもの）
+    left join lateral (
+      select e.id, e.title from public.links l
+      join public.events e on e.id = l.to_id
+      where l.from_type = 'post' and l.from_id = p.id and l.to_type = 'event'
+        and l.review_state = 'accepted'
+      order by e.starts_on desc nulls last, e.id
+      limit 1
+    ) ev on true
+    where (
+        ch.owner_entity_id = ${workId}
+        or exists (
+          select 1 from public.links l
+          where l.from_type = 'post' and l.from_id = p.id and l.to_type = 'entity'
+            and l.to_id = ${workId} and l.role = 'author' and l.review_state = 'accepted'
+        )
+      )
+      and not exists (
+        select 1 from public.assets a where a.post_id = p.id and a.media_type = 'image'
+      )
+    order by p.published_on desc nulls last, p.created_at desc
+    limit ${TEXT_POST_LIMIT + 1}
+  `;
+}
+
 export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
   app.get("/works", async (c) => {
     const q = listQuery.safeParse(c.req.query());
@@ -259,7 +314,7 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
       .executeTakeFirst();
     if (!work) throw new HTTPException(404, { message: "作品が見つかりません" });
     const subject = await archiveSubject(db);
-    const [events, images, whole] = await Promise.all([
+    const [events, images, whole, textPosts] = await Promise.all([
       sql<{
         id: string;
         title: string | null;
@@ -291,6 +346,7 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
         from public.events e
         where e.work_id = ${id.data} and e.kind = ${WORK_WHOLE}
       `.execute(db),
+      postsWithoutImagesOf(id.data).execute(db),
     ]);
     const wholeRow = whole.rows[0];
     return c.json({
@@ -300,6 +356,8 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
       events: events.rows.map((e) => ({ ...e, materials: Number(e.materials) })),
       images: images.rows.slice(0, IMAGE_LIMIT),
       more_images: images.rows.length > IMAGE_LIMIT,
+      posts_without_images: textPosts.rows.slice(0, TEXT_POST_LIMIT),
+      more_posts: textPosts.rows.length > TEXT_POST_LIMIT,
     });
   });
 
@@ -389,7 +447,7 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
             .values({
               event_id: event.id,
               entity_id: subject.id,
-              role: row.role ?? (kind === "publication" ? "model" : "regular"),
+              role: row.role ?? defaultRoleOf(work.subtype),
               status: row.status ?? (date && date < today ? "appeared" : "scheduled"),
               origin: originOfWork(),
               review_state: "accepted",
