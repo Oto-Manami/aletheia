@@ -49,7 +49,7 @@
 | 種類       | `text_type`          | `body` 本文・`caption` キャプション・`ocr` 誌面の文字・`transcript` 書き起こし・`alt` 代替テキスト |
 | 内容       | `content`            |                                                                                                    |
 | 検索用の形 | `normalized_content` | 全角・半角などをそろえた形（自動で作る）                                                           |
-| 出どころ   | `origin`             | `human` 人・`rule` 規則・`import` 移行・`ai` AI（使うのは運営者が処理ごとに決めたときだけ）        |
+| 出どころ   | `origin`             | `human` 人・`rule` 規則・`import` 移行・`ai` AI（顔認識の候補と、AI が名乗って付けたもの）         |
 | 確信度     | `confidence`         | 0〜1。人が入れたものは 1                                                                           |
 | 公開区分   | `classification`     |                                                                                                    |
 
