@@ -43,6 +43,7 @@
 // | GET/POST | /participation             | 本人の出演の確認と、押すだけで状態を付ける（participation.ts。決定記録 0080） |
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
+// | GET      | /work-log・/work-log/:id    | 作業履歴（work-log.ts。決定記録 0100） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
 // | GET/POST | /video-scans・/videos・/video-clips | 動画の出番と切り抜き（videos.ts。決定記録 0096・0097） |
 // | GET      | /assets/:id/media-url     | 動画・音声を再生する期限つきの住所（media-stream.ts。決定記録 0097） |
@@ -129,6 +130,7 @@ import { registerMediaStream, registerMediaUrl } from "./media-stream.ts";
 import { countOpenVideos, registerVideoRoutes } from "./videos.ts";
 import { countUnlinkedImages, registerLinkingRoutes } from "./linking.ts";
 import { registerSimilarRoutes } from "./similar.ts";
+import { AGENT_HEADER, recordWork, registerWorkLogRoutes } from "./work-log.ts";
 import { registerImageLookupRoutes } from "./image-lookup.ts";
 
 const uuid = z.uuid();
@@ -329,7 +331,7 @@ export function createApp(
       cors({
         origin: (origin) => (origins.includes(origin) ? origin : null),
         allowMethods: ["GET", "POST"],
-        allowHeaders: ["authorization", "content-type"],
+        allowHeaders: ["authorization", "content-type", AGENT_HEADER],
         // 事前の確認（preflight）の結果を、ブラウザが覚えられる上限（Chrome は 2 時間）まで覚えさせる
         maxAge: 7200,
       }),
@@ -359,7 +361,8 @@ export function createApp(
   // ここより後のすべての道は、参加者だけが使える（新しい道を足しても、守りを付け忘れない。
   // 上の /health・/ready は誰でも、/media は署名のある住所を持つ人だけが呼べる）。閲覧者は見るだけで、変更（POST）は作業者・運営者だけ
   // （決定記録 0032）
-  app.use("*", requireMember(db, auth), writesNeedWorker);
+  app.use("*", requireMember(db, auth), writesNeedWorker, recordWork(db));
+  registerWorkLogRoutes(app, db);
   registerSimilarRoutes(app, db);
   registerImageLookupRoutes(app, db);
   registerFaceRoutes(app, db);

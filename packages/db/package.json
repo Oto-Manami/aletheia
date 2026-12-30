@@ -18,6 +18,7 @@
   "exports": {
     "./database": "./src/database.ts",
     "./client": "./src/client.ts",
+    "./work": "./src/work.ts",
     "./testing/sql": "./test/sql.ts",
     "./testing/fixtures": "./test/fixtures.ts"
   },

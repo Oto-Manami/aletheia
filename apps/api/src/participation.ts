@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { AuthEnv } from "./auth.ts";
 import { inTransaction, PARTICIPANT_STATUSES, SCHEDULE_PARENT_KINDS, userIdOf } from "./events.ts";
 import { archiveSubject } from "./songs.ts";
+import { originOfWork } from "./work-log.ts";
 
 /**
  * 出来事の種類ごとの、本人の役割の初めの値（設計書 語彙 5 章）。掲載・タイアップ・発売などは役割が
@@ -157,7 +158,7 @@ export function registerParticipationRoutes(app: Hono<AuthEnv>, db: Database): v
         .updateTable("event_participants")
         .set({
           status: body.data.status,
-          origin: "human",
+          origin: originOfWork(),
           confidence: "1",
           review_state: "accepted",
           reviewed_by: userId,
@@ -174,7 +175,7 @@ export function registerParticipationRoutes(app: Hono<AuthEnv>, db: Database): v
           entity_id: subject.id,
           role: body.data.role ?? defaultSubjectRole(event.kind),
           status: body.data.status,
-          origin: "human",
+          origin: originOfWork(),
           confidence: "1",
           review_state: "accepted",
           created_by: userId,

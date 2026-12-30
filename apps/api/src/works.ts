@@ -24,6 +24,7 @@ import { z } from "zod";
 import type { AuthEnv } from "./auth.ts";
 import { inTransaction, userIdOf, WORK_WHOLE } from "./events.ts";
 import { archiveSubject } from "./songs.ts";
+import { originOfWork } from "./work-log.ts";
 
 /**
  * 作品の一覧に出さない種類（楽曲の画面で扱う。決定記録 0066）
@@ -390,7 +391,7 @@ export function registerWorkRoutes(app: Hono<AuthEnv>, db: Database): void {
               entity_id: subject.id,
               role: row.role ?? (kind === "publication" ? "model" : "regular"),
               status: row.status ?? (date && date < today ? "appeared" : "scheduled"),
-              origin: "human",
+              origin: originOfWork(),
               review_state: "accepted",
               created_by: userId,
               reviewed_by: userId,

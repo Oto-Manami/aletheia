@@ -1,3 +1,4 @@
+import { setAgent } from "../src/agent.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveSource, openUrlOf } from "../src/source/live.ts";
@@ -34,6 +35,20 @@ describe("本番の窓口", () => {
     expect(url.toString()).toBe("https://api.example.test/intake/abc/approve");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer user-token");
     expect(JSON.parse(init?.body as string)).toEqual({ note: "確認済み", draft });
+  });
+
+  it("AI と名乗っているタブからは、書き込みのときだけ AI の名前を送る（決定記録 0100）", async () => {
+    const fetchMock = respond({ id: "e1" });
+    vi.stubGlobal("fetch", fetchMock);
+    const source = new LiveSource(fakeSupabase("t"), "https://api.example.test");
+    const agentOf = (n: number) =>
+      new Headers(fetchMock.mock.calls[n]![1]?.headers).get("x-aletheia-agent");
+    setAgent("claude");
+    await source.decide("abc", "hold", {});
+    await source.menuCounts();
+    setAgent(null);
+    await source.decide("abc", "hold", {});
+    expect([agentOf(0), agentOf(1), agentOf(2)]).toEqual(["claude", null, null]);
   });
 
   it("メニューの件数は、件数だけを返す窓口から 1 回で受け取る", async () => {

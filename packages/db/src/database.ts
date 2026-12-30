@@ -49,12 +49,20 @@ export type ReviewState = "accepted" | "rejected";
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AppHistory {
+  /**
+   * AI が変えたときの、AI の名前（changed_by は頼んだ人）
+   */
+  agent: string | null;
   changed_at: Generated<Timestamp>;
   changed_by: string | null;
   db_user: Generated<string>;
   id: Generated<Int8>;
   old_row: Json;
   operation: string;
+  /**
+   * どの作業で変わったか（app.work_log の request_id）
+   */
+  request_id: string | null;
   row_id: string;
   table_name: string;
   table_schema: string;
@@ -123,6 +131,20 @@ export interface AppUserProfiles {
   id: Generated<string>;
   role: Generated<AppRole>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface AppWorkLog {
+  action: string;
+  agent: string | null;
+  id: Generated<Int8>;
+  item_count: Generated<number>;
+  request_id: string;
+  target_id: string | null;
+  target_label: string | null;
+  target_type: string | null;
+  user_id: string | null;
+  worked_at: Generated<Timestamp>;
+  worker_kind: string;
 }
 
 export interface ArticleRefs {
@@ -883,6 +905,7 @@ export interface DB {
   "app.quality_findings": AppQualityFindings;
   "app.stale_jobs": AppStaleJobs;
   "app.user_profiles": AppUserProfiles;
+  "app.work_log": AppWorkLog;
   article_refs: ArticleRefs;
   articles: Articles;
   asset_files: AssetFiles;

@@ -515,6 +515,48 @@ export interface PostEdit {
   channelOwnerId: string | null;
 }
 
+/** 作業した種類: 人・AI・仕組み（Bot・収集の処理）（決定記録 0100） */
+export type WorkerKind = "human" | "ai" | "system";
+
+export interface WorkLogItem {
+  id: number;
+  workedAt: string;
+  kind: WorkerKind;
+  /** AI の作業なら、頼んだ人 */
+  userName: string | null;
+  /** AI の名前 */
+  agent: string | null;
+  action: string;
+  label: string;
+  targetType: "event" | "post" | "intake" | "entity" | null;
+  targetId: string | null;
+  targetLabel: string | null;
+  itemCount: number;
+}
+
+export interface WorkLogWorker {
+  kind: WorkerKind;
+  userId: string | null;
+  userName: string | null;
+  agent: string | null;
+  total: number;
+  week: number;
+  lastAt: string;
+}
+
+export interface WorkLog {
+  items: WorkLogItem[];
+  /** 続きがあれば、次に before に渡す番号 */
+  next: number | null;
+  workers: WorkLogWorker[];
+}
+
+export interface WorkChange {
+  table: string;
+  operation: "UPDATE" | "DELETE";
+  fields: { column: string; from: string | null; to: string | null }[];
+}
+
 export interface Viewer {
   name: string;
   /** 閲覧サイトの利用者として登録されているか（登録が無ければ何も見えない） */
@@ -1444,6 +1486,10 @@ export interface ArchiveSource {
   similarImages(intakeId: string): Promise<ImageSimilarity[]>;
   /** 似た画像の「重複の疑い」の組（古い順に最大 100 組）と、全部の組の数 */
   listDuplicates(): Promise<{ total: number; items: DuplicatePair[] }>;
+  /** 作業履歴（新しい順。決定記録 0100）。before は、これより前の番号を読むとき */
+  workLog(filter: { kind?: WorkerKind; userId?: string; before?: number }): Promise<WorkLog>;
+  /** その作業で書き換えた・消した行の、前と後 */
+  workChanges(id: number): Promise<{ changes: WorkChange[]; total: number }>;
   /** 組を「同じ画像」か「別の画像」に決める。ファイルは動かさない */
   decideDuplicate(id: string, decision: "same" | "distinct"): Promise<void>;
   /** その状態の本当の件数（一覧の上限に関わらない） */
