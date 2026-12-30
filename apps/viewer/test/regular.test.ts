@@ -1,6 +1,11 @@
 // 回・号をまとめて入れる JSON の読み取り（設計書 決定記録 0072）
 import { describe, expect, it } from "vitest";
-import { parseEpisodesJson } from "../src/source/regular.ts";
+import {
+  episodeDateLabelOf,
+  parseEpisodesJson,
+  regularEpisodeInput,
+  regularRoleOf,
+} from "../src/source/regular.ts";
 
 describe("parseEpisodesJson", () => {
   it("配列と { episodes } の形を読み、日付・番号の書き方をそろえる", () => {
@@ -35,5 +40,37 @@ describe("parseEpisodesJson", () => {
     expect(error('[{ "number": 1, "status": "出演" }]')).toMatch(/status は/);
     expect(error('[{ "number": 1, "role": "Regular" }]')).toMatch(/role は/);
     expect(error('[{ "number": 1, "memo": "x" }]')).toMatch(/「memo」は使えません/);
+  });
+});
+
+describe("回・号の既定値", () => {
+  it("出演の役割と日付の呼び方は、作品の種類で変わる（ファンクラブは決定記録 0099）", () => {
+    expect(["tv_program", null, "magazine", "fanclub"].map(regularRoleOf)).toEqual([
+      "regular",
+      "regular",
+      "model",
+      "performer",
+    ]);
+    expect(["tv_program", "magazine", "fanclub"].map(episodeDateLabelOf)).toEqual([
+      "放送・配信日",
+      "発売日",
+      "公開日・始まりの日",
+    ]);
+  });
+
+  it("ファンクラブの企画は、番組の回と同じ種類の出来事にして、作品を指す", () => {
+    const input = regularEpisodeInput({
+      work: { id: "w1", name: "見本ファンクラブ", subtype: "fanclub" },
+      title: "新年の企画",
+      startsOn: "2020-01-01",
+      episodeNumber: null,
+      subjects: [{ id: "p1", type: "entity", label: "試験 花子" }],
+    });
+    expect(input).toMatchObject({
+      kind: "episode",
+      title: "新年の企画",
+      workId: "w1",
+      participants: [{ entityId: "p1", role: "performer", status: "appeared" }],
+    });
   });
 });

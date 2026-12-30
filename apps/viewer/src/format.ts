@@ -292,6 +292,7 @@ export const ENTITY_SUBTYPE_LABELS: Record<string, Record<string, string>> = {
     book: "書籍",
     anime: "アニメ",
     game: "ゲーム",
+    fanclub: "ファンクラブ",
     other: "その他",
   },
   place: {

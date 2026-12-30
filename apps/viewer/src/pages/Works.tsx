@@ -29,6 +29,7 @@ import {
   parseEpisodeNumber,
   parseEpisodesJson,
   regularEpisodeInput,
+  episodeDateLabelOf,
   regularRoleOf,
   regularStatusOf,
   regularTitleOf,
@@ -42,6 +43,9 @@ const WORK_LABELS = Object.fromEntries(
   Object.entries(ENTITY_SUBTYPE_LABELS["work"] ?? {}).filter(([k]) => !MUSIC_SUBTYPES.has(k)),
 );
 const nf = new Intl.NumberFormat("ja-JP");
+
+/** 回・号と、画像の無い投稿を、初めに出す数 */
+const LIMIT = 30;
 
 /** 一覧の種類の絞り込み（よく使うものを先に） */
 const SUBTYPE_ORDER = [
@@ -343,7 +347,7 @@ function AddEpisode({
   const [startsOn, setStartsOn] = useState("");
   const [number, setNumber] = useState("");
   const [title, setTitle] = useState("");
-  const [role, setRole] = useState(regularRoleOf(kind));
+  const [role, setRole] = useState(regularRoleOf(view.work.subtype));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -382,9 +386,7 @@ function AddEpisode({
     <div className="panel panel-pad work-form" role="group" aria-label="回・号を足す">
       <div className="work-form-fields">
         <div className="field">
-          <label htmlFor="work-episode-date">
-            {kind === "publication" ? "発売日" : "放送・配信日"}
-          </label>
+          <label htmlFor="work-episode-date">{episodeDateLabelOf(view.work.subtype)}</label>
           <input
             id="work-episode-date"
             type="date"
@@ -509,7 +511,6 @@ function BulkEpisodes({
       setBusy(false);
     }
   };
-  const kind = episodeKindOf(view.work.subtype);
   return (
     <div className="panel panel-pad work-form" role="group" aria-label="回・号をまとめて入れる">
       <div className="field">
@@ -534,7 +535,7 @@ function BulkEpisodes({
             1 回・1 号を <code>{"{ … }"}</code> 1 つにして、<code>[ … ]</code> で並べます
           </li>
           <li>
-            <code>date</code>（{kind === "publication" ? "発売日" : "放送・配信日"}
+            <code>date</code>（{episodeDateLabelOf(view.work.subtype)}
             。2026-10-05）か <code>number</code>（回の番号）のどちらかは必ず書きます
           </li>
           <li>
@@ -547,7 +548,7 @@ function BulkEpisodes({
             省くと、日付が過ぎていれば「出演した」
           </li>
           <li>
-            <code>role</code> は出演の役割（省くと <code>{regularRoleOf(kind)}</code>）
+            <code>role</code> は出演の役割（省くと <code>{regularRoleOf(view.work.subtype)}</code>）
           </li>
           <li>同じ回の番号（番号が無ければ同じ日付）の回・号が既にあれば飛ばします</li>
         </ul>
@@ -696,7 +697,6 @@ function WorkEvents({ view, onChanged }: { view: WorkView; onChanged: () => void
   const { viewer } = useApp();
   const [all, setAll] = useState(false);
   const [form, setForm] = useState<"one" | "bulk" | null>(null);
-  const LIMIT = 30;
   const shown = all ? view.events : view.events.slice(0, LIMIT);
   const kind = episodeKindOf(view.work.subtype);
   const canAdd = viewer.canWork && view.work.regular;
@@ -885,6 +885,51 @@ function WorkImages({ view }: { view: WorkView }) {
   );
 }
 
+/**
+ * 作品が発信した投稿のうち、画像の無いもの（ファイルを残せず記録だけにした投稿・動画など。決定記録 0099）。
+ * 無ければ出さない
+ */
+function WorkTextPosts({ view }: { view: WorkView }) {
+  const [all, setAll] = useState(false);
+  const posts = view.postsWithoutImages;
+  if (posts.length === 0) return null;
+  return (
+    <section className="work-section" aria-labelledby="work-text-posts">
+      <div className="work-section-head">
+        <h2 id="work-text-posts">
+          画像の無い投稿{" "}
+          <span className="work-count">
+            {nf.format(posts.length)} 件{view.morePosts && "以上"}
+          </span>
+        </h2>
+      </div>
+      <ul className="event-sources">
+        {(all ? posts : posts.slice(0, LIMIT)).map((p) => (
+          <li key={p.id}>
+            <span className="event-material-channel">{p.channelName}</span>
+            <Link to={`/posts/${p.id}`} className="event-material-title">
+              {p.title?.trim() || "（題名なし）"}
+            </Link>
+            {formatPublished(p) && (
+              <span className="quiet event-material-date">{formatPublished(p)}</span>
+            )}
+            {p.eventId && (
+              <Link to={`/events/${p.eventId}`} className="tag">
+                {p.eventTitle ?? "（題名なし）"}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!all && posts.length > LIMIT && (
+        <button type="button" className="link-button" onClick={() => setAll(true)}>
+          すべて表示（ほか {nf.format(posts.length - LIMIT)} 件）
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** 見出しの下の要約（回・号の数・素材の数・いちばん新しい回・号） */
 function workSummary(view: WorkView): string {
   const latest = view.events.find((e) => e.startsOn)?.startsOn ?? null;
@@ -948,6 +993,7 @@ function WorkPage({ id }: { id: string }) {
             <WorkWhole view={loaded.data} onChanged={reload} />
             <WorkEvents view={loaded.data} onChanged={reload} />
             <WorkImages view={loaded.data} />
+            <WorkTextPosts view={loaded.data} />
           </>
         )}
     </section>

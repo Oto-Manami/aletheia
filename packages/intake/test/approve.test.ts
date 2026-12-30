@@ -426,6 +426,66 @@ describe("承認", () => {
   });
 });
 
+describe("ファイルの無い、記録だけの投稿（決定記録 0099）", () => {
+  it("題名・日付・URL と紐付けだけで承認でき、有料なら公開サイトには出ない", () =>
+    withTrx(async (trx, c) => {
+      const club = await insert(c, "public.entities", {
+        type: "work",
+        subtype: "fanclub",
+        canonical_name: "架空のファンクラブ",
+        classification: "public",
+      });
+      const event = await insert(c, "public.events", {
+        kind: "episode",
+        title: "架空の季節の企画",
+        work_id: club,
+        classification: "public",
+      });
+      const channel = await insert(c, "public.channels", {
+        key: "fanclub:sample",
+        name: "ファンクラブ（見本）",
+        kind: "fanclub",
+        owner_entity_id: club,
+        availability: "paid",
+        item_unit: "post",
+        config: JSON.stringify({ chosen_images_only: true }),
+        classification: "public",
+      });
+      const id = await insert(c, "public.intake_items", {
+        channel_id: channel,
+        external_id: "discord-1",
+        captured_at: "2026-10-12T21:35:00+09:00",
+        route: "discord",
+        draft: JSON.stringify({
+          version: 1,
+          post: {
+            title: "見本の日記",
+            published_date: "2026-10-12",
+            published_date_precision: "day",
+            url: "https://club.example/diary/7",
+            classification: "public",
+          },
+          assets: [],
+          links: [
+            {
+              from: "post",
+              to_type: "event",
+              to_id: event,
+              role: "about",
+              origin: "human",
+              accepted: true,
+            },
+          ],
+        } satisfies DraftInput),
+      });
+      const { postId, counts } = await approveIntakeIn(trx, id);
+      expect(counts).toMatchObject({ assets: 0, files: 0, links: 1 });
+      expect(
+        await count(c, "select count(*) as n from public_export.posts where id = $1", [postId]),
+      ).toBe(0);
+    }));
+});
+
 describe("有料・無料（情報源の既定と違うときだけ投稿に持つ）", () => {
   async function intakeOn(c: Queryable, channelId: string, draft: unknown, externalId: string) {
     return insert(c, "public.intake_items", {

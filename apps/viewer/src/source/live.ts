@@ -1849,6 +1849,17 @@ export class LiveSource implements ArchiveSource {
         subject_appears: boolean;
       }[];
       more_images: boolean;
+      // API が古い間は無い
+      posts_without_images?: {
+        id: string;
+        title: string | null;
+        published_at: string | null;
+        published_date: string | null;
+        channel_name: string;
+        event_id: string | null;
+        event_title: string | null;
+      }[];
+      more_posts?: boolean;
     }>("GET", `/works/${encodeURIComponent(id)}`);
     return {
       work: r.work,
@@ -1879,6 +1890,16 @@ export class LiveSource implements ArchiveSource {
         subjectAppears: i.subject_appears,
       })),
       moreImages: r.more_images,
+      postsWithoutImages: (r.posts_without_images ?? []).map((p) => ({
+        id: p.id,
+        title: p.title,
+        publishedAt: p.published_at,
+        publishedDate: p.published_date,
+        channelName: p.channel_name,
+        eventId: p.event_id,
+        eventTitle: p.event_title,
+      })),
+      morePosts: r.more_posts === true,
     };
   }
 

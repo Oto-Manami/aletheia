@@ -582,6 +582,8 @@ export class DemoEvents {
         })),
       images: [],
       moreImages: false,
+      postsWithoutImages: [],
+      morePosts: false,
     };
   }
 
@@ -664,7 +666,7 @@ export class DemoEvents {
             classification: "public",
             participants: (row.status === "unknown" ? [] : subjects).map((s) => ({
               entityId: s.id,
-              role: row.role ?? regularRoleOf(kind),
+              role: row.role ?? regularRoleOf(w.subtype),
               status: row.status && row.status !== "unknown" ? row.status : regularStatusOf(date),
               characterName: null,
             })),

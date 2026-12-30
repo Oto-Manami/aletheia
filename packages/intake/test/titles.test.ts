@@ -175,6 +175,47 @@ describe("groupForWorks: 紐付いた素材の文字（決定記録 0082）", ()
   });
 });
 
+describe("groupForWorks: ファンクラブ（決定記録 0099）", () => {
+  const club = {
+    id: "00000000-0000-4000-8000-00000000e001",
+    name: "見本ファンクラブ",
+    subtype: "fanclub",
+    aliases: [],
+    regular: true,
+  };
+  const channel = {
+    id: "00000000-0000-4000-8000-00000000e002",
+    name: "見本ちゃんねる",
+    subtype: "web_program",
+    aliases: [],
+    regular: false,
+  };
+
+  it("告知の文字に名前があるだけでは候補にせず、ほかの作品の候補も妨げない", () => {
+    const groups = groupForWorks(
+      [
+        { ...ev("f1", "performance", "見本公演"), material_text: "見本ファンクラブの先行受付" },
+        {
+          ...ev("f2", "episode", "虫採りに行ってみた！"),
+          material_text: "見本ちゃんねるで公開。見本ファンクラブの会員にはプレゼントも",
+        },
+      ],
+      [club, channel],
+    );
+    expect(groups.map((g) => [g.work?.id, g.events.map((e) => [e.id, e.match])])).toEqual([
+      [channel.id, [["f2", "material"]]],
+    ]);
+  });
+
+  it("題名に名前があれば、候補にする", () => {
+    const groups = groupForWorks(
+      [ev("f3", "episode", "見本ファンクラブの新年の企画")],
+      [club, channel],
+    );
+    expect(groups.map((g) => [g.work?.id, g.events[0]!.match])).toEqual([[club.id, "title"]]);
+  });
+});
+
 describe("groupForWorks: 本体の発信者（決定記録 0083）", () => {
   const channel = {
     id: "00000000-0000-4000-8000-00000000d001",
