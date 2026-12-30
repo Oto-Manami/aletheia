@@ -64,6 +64,24 @@ describe("顔認識の画面", () => {
     });
   });
 
+  it("人ごとの一覧を読めなかったときは、理由を出す", async () => {
+    const source = new DemoSource(0);
+    const person = source.faces[0]!.candidates[0]!.entityId!;
+    source.listFaceReview = () => Promise.reject(new Error("API に届きません"));
+    render(
+      <Ctx.Provider value={{ source, viewer: worker }}>
+        <RouterProvider
+          router={createMemoryRouter(routes, {
+            initialEntries: [`/faces?tab=person&person=${person}`],
+          })}
+        />
+      </Ctx.Provider>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "読めませんでした: API に届きません",
+    );
+  });
+
   it("先に出している理由を顔に添える（決定記録 0100）", async () => {
     const source = open("/faces");
     const [first, second] = source.faces.map((f) => f.candidates[0]!.label);
