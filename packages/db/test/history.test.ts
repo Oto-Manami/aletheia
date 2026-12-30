@@ -100,7 +100,7 @@ describe("変更履歴", () => {
     }));
 });
 
-describe("作業履歴（決定記録 0100）", () => {
+describe("作業履歴（決定記録 0101）", () => {
   const INSERT = `insert into app.work_log (request_id, worker_kind, user_id, agent, action)
     values (gen_random_uuid(), 'ai', gen_random_uuid(), 'claude', 'event_edit')`;
 

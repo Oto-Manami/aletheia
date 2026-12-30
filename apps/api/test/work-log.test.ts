@@ -1,4 +1,4 @@
-// 作業履歴（設計書 決定記録 0100）。人物・出来事・投稿はすべて架空
+// 作業履歴（設計書 決定記録 0101）。人物・出来事・投稿はすべて架空
 import { seed } from "@aletheia/db/testing/fixtures";
 import { describe, expect, it } from "vitest";
 import { ACTIONS } from "../src/work-log.ts";

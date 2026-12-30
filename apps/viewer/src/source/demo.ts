@@ -291,7 +291,7 @@ export class DemoSource implements ArchiveSource {
     return structuredClone(this.similar.get(intakeId) ?? []);
   }
 
-  /** 見本の作業履歴（架空。決定記録 0100） */
+  /** 見本の作業履歴（架空。決定記録 0101） */
   workItems: WorkLogItem[] = [
     {
       id: 2,

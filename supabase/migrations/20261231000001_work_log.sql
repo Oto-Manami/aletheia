@@ -1,4 +1,4 @@
--- 作業履歴（設計書 決定記録 0100）
+-- 作業履歴（設計書 決定記録 0101）
 --
 -- 誰が（人・AI・仕組み）、いつ、何をしたかを、API への書き込み 1 回ごとに 1 行で残す。追記のみ。
 -- AI の作業は、頼んだ人のログインで行っても AI と分かるように、AI の名前（agent）を持つ。
@@ -26,7 +26,7 @@ create table app.work_log (
   check (target_id is null or target_type is not null)
 );
 comment on table app.work_log is
-  '作業履歴（誰が・いつ・何をしたか。API への書き込み 1 回に 1 行。追記のみ。決定記録 0100）';
+  '作業履歴（誰が・いつ・何をしたか。API への書き込み 1 回に 1 行。追記のみ。決定記録 0101）';
 
 create index work_log_worker_idx on app.work_log (worker_kind, user_id, id desc);
 create index work_log_target_idx on app.work_log (target_type, target_id);

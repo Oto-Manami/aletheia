@@ -406,7 +406,7 @@ export class LiveSource implements ArchiveSource {
     const { data } = await this.supabase.auth.getSession();
     const token = data.session?.access_token;
     if (!token) throw new SourceError("ログインが必要です", 401);
-    // AI の作業は、書き込みのときに名乗る（決定記録 0100）
+    // AI の作業は、書き込みのときに名乗る（決定記録 0101）
     const agent = method === "POST" ? currentAgent() : null;
     const res = await fetch(new URL(path, this.apiUrl), {
       method,

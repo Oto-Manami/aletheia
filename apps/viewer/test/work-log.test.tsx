@@ -1,4 +1,4 @@
-// 作業履歴と AI の名乗り（設計書 決定記録 0100）。人・出来事はすべて架空
+// 作業履歴と AI の名乗り（設計書 決定記録 0101）。人・出来事はすべて架空
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";

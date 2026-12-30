@@ -604,7 +604,7 @@ export function registerPostEditRoutes(app: Hono<AuthEnv>, db: Database): void {
         cause: parsed.error.issues,
       });
     }
-    // 公開区分の変更は人だけ（決定記録 0100）
+    // 公開区分の変更は人だけ（決定記録 0101）
     const before = await postDraft(db, id.data);
     if (!before) throw notFound();
     if (classificationsOf(before.draft) !== classificationsOf(parsed.data)) {

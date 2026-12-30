@@ -553,7 +553,7 @@ export interface PostEdit {
   channelOwnerId: string | null;
 }
 
-/** 作業した種類: 人・AI・仕組み（Bot・収集の処理）（決定記録 0100） */
+/** 作業した種類: 人・AI・仕組み（Bot・収集の処理）（決定記録 0101） */
 export type WorkerKind = "human" | "ai" | "system";
 
 export interface WorkLogItem {
@@ -1536,7 +1536,7 @@ export interface ArchiveSource {
   similarImages(intakeId: string): Promise<ImageSimilarity[]>;
   /** 似た画像の「重複の疑い」の組（古い順に最大 100 組）と、全部の組の数 */
   listDuplicates(): Promise<{ total: number; items: DuplicatePair[] }>;
-  /** 作業履歴（新しい順。決定記録 0100）。before は、これより前の番号を読むとき */
+  /** 作業履歴（新しい順。決定記録 0101）。before は、これより前の番号を読むとき */
   workLog(filter: { kind?: WorkerKind; userId?: string; before?: number }): Promise<WorkLog>;
   /** その作業で書き換えた・消した行の、前と後 */
   workChanges(id: number): Promise<{ changes: WorkChange[]; total: number }>;

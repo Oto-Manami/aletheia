@@ -377,7 +377,7 @@ function mayDelete(actor: Actor, createdBy: string | null): boolean {
 
 /**
  * トランザクションの中で動かす。変更履歴（app.history）に、直した人・AI の名前・どの作業かが残るよう、
- * トランザクションの間だけ設定する（決定記録 0100）
+ * トランザクションの間だけ設定する（決定記録 0101）
  */
 export function inTransaction<T>(
   db: Database,

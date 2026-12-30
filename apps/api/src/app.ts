@@ -43,7 +43,7 @@
 // | GET/POST | /participation             | 本人の出演の確認と、押すだけで状態を付ける（participation.ts。決定記録 0080） |
 // | GET/POST | /work-grouping・/works/:id/attach | 作品にまとめる（work-grouping.ts。決定記録 0080） |
 // | GET/POST | /events/:id/setlists・/event-items | セットリストと曲ごとの参加（setlists.ts） |
-// | GET      | /work-log・/work-log/:id    | 作業履歴（work-log.ts。決定記録 0100） |
+// | GET      | /work-log・/work-log/:id    | 作業履歴（work-log.ts。決定記録 0101） |
 // | GET/POST | /faces/…                  | 顔認識の候補（faces.ts。決定記録 0085・0087） |
 // | GET/POST | /video-scans・/videos・/video-clips | 動画の出番と切り抜き（videos.ts。決定記録 0096・0097） |
 // | GET      | /assets/:id/media-url     | 動画・音声を再生する期限つきの住所（media-stream.ts。決定記録 0097） |

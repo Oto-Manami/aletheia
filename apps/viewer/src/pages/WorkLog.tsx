@@ -1,4 +1,4 @@
-// 作業履歴（設計書 決定記録 0100）: 誰が（人・AI・仕組み）、いつ、何をしたか。作業者・運営者が見る
+// 作業履歴（設計書 決定記録 0101）: 誰が（人・AI・仕組み）、いつ、何をしたか。作業者・運営者が見る
 
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";

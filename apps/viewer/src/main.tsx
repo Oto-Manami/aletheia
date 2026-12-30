@@ -19,7 +19,7 @@ const demo = import.meta.env.MODE === "demo";
 // 招待リンク（/invite#…）で開かれたら、値を預けて URL から消す
 if (!demo) captureInvite();
 
-// AI が ?agent=… を付けて開いたら、このタブの作業を AI の作業として残す（決定記録 0100）
+// AI が ?agent=… を付けて開いたら、このタブの作業を AI の作業として残す（決定記録 0101）
 captureAgent();
 
 createRoot(container).render(<StrictMode>{demo ? <DemoRoot /> : <LiveRoot />}</StrictMode>);

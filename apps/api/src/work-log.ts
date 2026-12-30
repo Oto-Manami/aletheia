@@ -1,4 +1,4 @@
-// 作業履歴（設計書 決定記録 0100）
+// 作業履歴（設計書 決定記録 0101）
 //
 // | メソッド | パス             | 内容                                                       |
 // |----------|------------------|------------------------------------------------------------|
@@ -32,7 +32,7 @@ interface Action {
   target?: TargetType;
   /** 作ったものを返事の id から読む */
   created?: TargetType;
-  /** AI が行ってよいか（決定記録 0100 の線引き） */
+  /** AI が行ってよいか（決定記録 0101 の線引き） */
   ai: boolean;
 }
 
@@ -212,6 +212,7 @@ export const ACTIONS: Record<string, Action | null> = {
   "/files/staging": null,
   "/posts/:id/files/retry": null,
   "/faces/detections": null,
+  "/faces/learning-runs": null,
   "/video-scans": null,
 };
 

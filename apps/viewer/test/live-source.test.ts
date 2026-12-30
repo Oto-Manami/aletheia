@@ -37,7 +37,7 @@ describe("本番の窓口", () => {
     expect(JSON.parse(init?.body as string)).toEqual({ note: "確認済み", draft });
   });
 
-  it("AI と名乗っているタブからは、書き込みのときだけ AI の名前を送る（決定記録 0100）", async () => {
+  it("AI と名乗っているタブからは、書き込みのときだけ AI の名前を送る（決定記録 0101）", async () => {
     const fetchMock = respond({ id: "e1" });
     vi.stubGlobal("fetch", fetchMock);
     const source = new LiveSource(fakeSupabase("t"), "https://api.example.test");
