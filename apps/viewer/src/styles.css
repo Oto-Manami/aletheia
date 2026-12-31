@@ -6391,9 +6391,12 @@ button.participation {
   border-radius: var(--radius);
   padding: 8px;
 }
+/* 顔の枠は入れ物に対する割合で置くので、入れ物は必ず画像と同じ大きさにする。
+   広げる（題名が長いとき）・縮める（題名が折り返したとき）と、枠が顔からずれる */
 .face-zoom-body .face-image {
-  overflow: hidden;
-  display: inline-block;
+  flex: none;
+  align-self: center;
+  max-width: 100%;
 }
 .face-zoom-body .face-image img {
   width: auto;
@@ -6405,6 +6408,18 @@ button.participation {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+}
+/* 題名は 2 行まで（画像の高さは、下の欄を 2 行分とみて決めている） */
+.face-zoom-foot span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.face-zoom-foot .button {
+  flex: none;
 }
 .face-noimage {
   display: flex;
