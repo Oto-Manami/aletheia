@@ -441,6 +441,11 @@ function PersonTab({
         </p>
       )}
       {person && list.status === "loading" && <p className="quiet">読み込んでいます</p>}
+      {person && list.status === "error" && (
+        <p className="error" role="alert">
+          読めませんでした: {list.error.message}
+        </p>
+      )}
       {person && list.status === "ready" && items.length === 0 && (
         <p className="empty">{name} が候補の顔は、もうありません。</p>
       )}

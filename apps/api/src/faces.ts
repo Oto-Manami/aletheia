@@ -183,7 +183,10 @@ function badRequest(message: string): never {
   throw new HTTPException(400, { message });
 }
 
-/** その顔の画像を、原本を保存している素材がある（f は face_detections） */
+/**
+ * その顔の画像を、原本を保存している素材がある（f は face_detections）。確かめていない顔を数える・並べる
+ * ときは、必ずこれも条件に入れる（数と一覧が食い違わないように）
+ */
 const storedImageExists = sql`exists (
   select 1 from public.assets a
   where a.sha256 = f.image_sha256 and a.file_policy = 'stored'
@@ -844,7 +847,8 @@ export function registerFaceRoutes(app: Hono<AuthEnv>, db: Database) {
       replaced: string;
     }>`
       select e.id as entity_id, e.canonical_name as name,
-        count(*) filter (where f.state = 'pending') as pending,
+        -- 「人ごと」の一覧（/faces/review）に出る顔と同じ数え方にする
+        count(*) filter (where f.state = 'pending' and ${storedImageExists}) as pending,
         count(*) filter (where f.state = 'accepted' and f.chosen_entity_id = e.id) as accepted,
         count(*) filter (where f.state = 'rejected') as rejected,
         count(*) filter (where f.state = 'accepted' and f.chosen_entity_id <> e.id) as replaced
