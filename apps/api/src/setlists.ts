@@ -25,6 +25,7 @@ import {
   userIdOf,
 } from "./events.ts";
 import { archiveSubject } from "./songs.ts";
+import { originOfWork } from "./work-log.ts";
 
 const itemsInput = z.object({ items: z.array(itemInput).max(300) });
 
@@ -201,7 +202,7 @@ export function registerSetlistRoutes(app: Hono<AuthEnv>, db: Database): void {
           event_item_id: id,
           entity_id: input.entity_id,
           status: input.status,
-          origin: "human",
+          origin: originOfWork(),
           confidence: 1,
           created_by: userId,
           classification: item.classification,
@@ -209,7 +210,7 @@ export function registerSetlistRoutes(app: Hono<AuthEnv>, db: Database): void {
         .onConflict((oc) =>
           oc.columns(["event_item_id", "entity_id"]).doUpdateSet({
             status: input.status!,
-            origin: "human",
+            origin: originOfWork(),
             confidence: 1,
             review_state: "accepted",
           }),

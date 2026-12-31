@@ -16,6 +16,7 @@ import { HTTPException } from "hono/http-exception";
 import { sql } from "kysely";
 import { z } from "zod";
 import { type AuthEnv, assertWorker } from "./auth.ts";
+import { inTransaction, userIdOf } from "./events.ts";
 
 /** 素材と、それが載っている投稿の見せ方 */
 interface AssetInfo {
@@ -145,18 +146,21 @@ export function registerSimilarRoutes(app: Hono<AuthEnv>, db: Database) {
     const body = decideBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success)
       throw new HTTPException(400, { message: "decision は same か distinct です" });
-    const updated = await db
-      .updateTable("merge_candidates")
-      .set({
-        state: body.data.decision === "same" ? "merged" : "distinct",
-        decided_by: actor.kind === "user" ? actor.userId : null,
-        decided_at: sql<string>`now()`,
-      })
-      .where("id", "=", id.data)
-      .where("kind", "=", "asset")
-      .where("state", "=", "pending")
-      .returning("id")
-      .executeTakeFirst();
+    const userId = userIdOf(actor);
+    const updated = await inTransaction(db, userId, (trx) =>
+      trx
+        .updateTable("merge_candidates")
+        .set({
+          state: body.data.decision === "same" ? "merged" : "distinct",
+          decided_by: userId,
+          decided_at: sql<string>`now()`,
+        })
+        .where("id", "=", id.data)
+        .where("kind", "=", "asset")
+        .where("state", "=", "pending")
+        .returning("id")
+        .executeTakeFirst(),
+    );
     if (!updated) {
       throw new HTTPException(409, { message: "この組は見つからないか、既に決まっています" });
     }

@@ -2,6 +2,7 @@
 //
 // データベースの行レベルセキュリティが見える範囲を決める。承認の画面は管理者だけが使える（API が確かめる）。
 
+import { currentAgent } from "../agent.ts";
 import { versionWatcher } from "../version.ts";
 import { clearLoadCache } from "../load-cache.ts";
 import type { DraftInput } from "@aletheia/intake/draft";
@@ -100,6 +101,10 @@ import {
   type TriageSort,
   type TriageSource,
   type Viewer,
+  type WorkChange,
+  type WorkerKind,
+  type WorkLog,
+  type WorkLogItem,
 } from "./types.ts";
 import { INVITE_ERRORS } from "../invite.ts";
 import { groupingGroupOf } from "./work-grouping.ts";
@@ -401,10 +406,13 @@ export class LiveSource implements ArchiveSource {
     const { data } = await this.supabase.auth.getSession();
     const token = data.session?.access_token;
     if (!token) throw new SourceError("ログインが必要です", 401);
+    // AI の作業は、書き込みのときに名乗る（決定記録 0101）
+    const agent = method === "POST" ? currentAgent() : null;
     const res = await fetch(new URL(path, this.apiUrl), {
       method,
       headers: {
         authorization: `Bearer ${token}`,
+        ...(agent ? { "x-aletheia-agent": agent } : {}),
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -625,6 +633,68 @@ export class LiveSource implements ArchiveSource {
       ref: i.ref,
       matches: i.matches.map((m) => ({ ...similarAssetOf(m), distance: m.distance })),
     }));
+  }
+
+  async workLog(filter: { kind?: WorkerKind; userId?: string; before?: number }): Promise<WorkLog> {
+    const query = new URLSearchParams({
+      ...(filter.kind ? { kind: filter.kind } : {}),
+      ...(filter.userId ? { user_id: filter.userId } : {}),
+      ...(filter.before ? { before: String(filter.before) } : {}),
+    });
+    const r = await this.api<{
+      items: {
+        id: string;
+        worked_at: string;
+        worker_kind: WorkerKind;
+        user_name: string | null;
+        agent: string | null;
+        action: string;
+        label: string;
+        target_type: WorkLogItem["targetType"];
+        target_id: string | null;
+        target_label: string | null;
+        item_count: number;
+      }[];
+      next: number | null;
+      workers: {
+        worker_kind: WorkerKind;
+        user_id: string | null;
+        user_name: string | null;
+        agent: string | null;
+        total: number;
+        week: number;
+        last_at: string;
+      }[];
+    }>("GET", `/work-log?${query.toString()}`);
+    return {
+      items: r.items.map((i) => ({
+        id: Number(i.id),
+        workedAt: i.worked_at,
+        kind: i.worker_kind,
+        userName: i.user_name,
+        agent: i.agent,
+        action: i.action,
+        label: i.label,
+        targetType: i.target_type,
+        targetId: i.target_id,
+        targetLabel: i.target_label,
+        itemCount: i.item_count,
+      })),
+      next: r.next,
+      workers: r.workers.map((w) => ({
+        kind: w.worker_kind,
+        userId: w.user_id,
+        userName: w.user_name,
+        agent: w.agent,
+        total: w.total,
+        week: w.week,
+        lastAt: w.last_at,
+      })),
+    };
+  }
+
+  async workChanges(id: number): Promise<{ changes: WorkChange[]; total: number }> {
+    return this.api("GET", `/work-log/${id}`);
   }
 
   async listDuplicates(): Promise<{ total: number; items: DuplicatePair[] }> {

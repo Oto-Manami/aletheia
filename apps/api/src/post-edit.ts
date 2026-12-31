@@ -25,6 +25,7 @@ import { z } from "zod";
 import type { DB } from "@aletheia/db/database";
 import { assertAdmin, type AuthEnv } from "./auth.ts";
 import { inTransaction, parse, userIdOf } from "./events.ts";
+import { forbidAi, originOfWork } from "./work-log.ts";
 
 type Classification = "public" | "private";
 type Reader = Kysely<DB> | Transaction<DB>;
@@ -490,7 +491,7 @@ export async function applyPostEdit(
         to_type: l.to_type,
         to_id: l.to_id,
         role: l.role,
-        origin: l.origin,
+        origin: originOfWork() === "ai" ? "ai" : l.origin,
         confidence: l.confidence,
         evidence: l.evidence ? JSON.stringify(l.evidence) : null,
         review_state: l.accepted ? "accepted" : "rejected",
@@ -552,6 +553,7 @@ export async function applyPostEdit(
       .insertInto("statements")
       .values({
         ...fields,
+        ...(originOfWork() === "ai" ? { origin: "ai" as const } : {}),
         evidence_asset_id: evidence_asset,
         evidence: evidence ? JSON.stringify(evidence) : null,
         review_state: accepted ? "accepted" : "rejected",
@@ -563,6 +565,16 @@ export async function applyPostEdit(
     changed.statements++;
   }
   return changed;
+}
+
+/** 投稿と、その中の素材・紐付け・言明に付けた公開区分（変わったかを比べるための並び） */
+function classificationsOf(draft: DraftInput): string {
+  return JSON.stringify([
+    draft.post.classification,
+    ...[draft.assets, draft.links, draft.statements].map((list) =>
+      (list ?? []).flatMap((x) => (x.classification ? [x.classification] : [])).sort(),
+    ),
+  ]);
 }
 
 const editBody = z.object({ draft: z.unknown(), based_on: z.string().regex(/^[0-9a-f]{64}$/) });
@@ -591,6 +603,12 @@ export function registerPostEditRoutes(app: Hono<AuthEnv>, db: Database): void {
         message: "下書きの形が正しくありません",
         cause: parsed.error.issues,
       });
+    }
+    // 公開区分の変更は人だけ（決定記録 0101）
+    const before = await postDraft(db, id.data);
+    if (!before) throw notFound();
+    if (classificationsOf(before.draft) !== classificationsOf(parsed.data)) {
+      forbidAi("公開区分の変更");
     }
     const userId = userIdOf(actor);
     const changed = await inTransaction(db, userId, (trx) =>

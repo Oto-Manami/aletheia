@@ -700,6 +700,7 @@ select:disabled {
 }
 
 .tab[aria-selected="true"],
+.work-log-kinds .tab[aria-pressed="true"],
 .tab[aria-current="page"] {
   background: var(--surface);
   color: var(--ink);
@@ -7687,4 +7688,63 @@ button.participation {
   .clip-player-empty {
     height: min(38vh, 320px);
   }
+}
+
+/* 作業履歴（決定記録 0101） */
+.notice-agent {
+  font-size: 13px;
+}
+
+.notice-agent .link-button {
+  font-size: inherit;
+  color: inherit;
+  font-weight: 600;
+}
+
+.worker-ai {
+  background: var(--info-bg);
+  color: var(--info-ink);
+}
+
+.worker-system {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+
+.work-log-kinds {
+  margin-bottom: 16px;
+}
+
+.work-log-workers {
+  margin-top: 0;
+}
+
+.work-log-workers .check-row:last-child {
+  border-bottom: 0;
+}
+
+.work-log-date {
+  min-width: 11em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-log-worker {
+  min-width: 10em;
+}
+
+.work-log-changes {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: var(--radius);
+  background: var(--subtle);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.work-log-changes li + li {
+  margin-top: 8px;
 }

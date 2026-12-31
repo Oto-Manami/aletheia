@@ -25,6 +25,7 @@ import { z } from "zod";
 import { type AuthEnv, assertWorker } from "./auth.ts";
 import { inTransaction, parse, SCHEDULE_PARENT_KINDS, userIdOf } from "./events.ts";
 import { archiveSubject } from "./songs.ts";
+import { originOfWork } from "./work-log.ts";
 
 /** 候補にする出来事を、投稿の日付から何か月さかのぼるか */
 export const LINKING_MONTHS_BEFORE = 3;
@@ -1003,7 +1004,7 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
             to_type: "event",
             to_id: event.id,
             role: "about",
-            origin: "human",
+            origin: originOfWork(),
             confidence: 1,
             review_state: "accepted",
             created_by: userId,
@@ -1014,7 +1015,7 @@ export function registerLinkingRoutes(app: Hono<AuthEnv>, db: Database): void {
           .onConflict((oc) =>
             oc.columns(["from_type", "from_id", "to_type", "to_id", "role"]).doUpdateSet({
               review_state: "accepted",
-              origin: "human",
+              origin: originOfWork(),
               confidence: 1,
               reviewed_by: userId,
               reviewed_at: now,

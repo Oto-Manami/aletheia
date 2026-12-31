@@ -4,6 +4,7 @@
 
 import type { Database } from "@aletheia/db/client";
 import type { DB, Origin } from "@aletheia/db/database";
+import { markWork } from "@aletheia/db/work";
 import { sql, type Transaction } from "kysely";
 import { type Draft, draftSchema, postAvailability } from "./draft.ts";
 import { archiveSubjectIds, onlyChosenImages, usesChosenImagesOnly } from "./images.ts";
@@ -722,7 +723,11 @@ export function approveIntake(
 
 /** 既にトランザクションの中なら、そのまま使う（入れ子のトランザクションは作らない） */
 function inTransaction<T>(db: Database, fn: (trx: Trx) => Promise<T>): Promise<T> {
-  return db.isTransaction ? fn(db as Trx) : db.transaction().execute(fn);
+  const run = async (trx: Trx) => {
+    await markWork(trx);
+    return fn(trx);
+  };
+  return db.isTransaction ? run(db as Trx) : db.transaction().execute(run);
 }
 
 async function decide(

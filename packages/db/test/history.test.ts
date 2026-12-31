@@ -99,3 +99,45 @@ describe("変更履歴", () => {
       expect(rows[0]?.db_user).not.toBe("");
     }));
 });
+
+describe("作業履歴（決定記録 0101）", () => {
+  const INSERT = `insert into app.work_log (request_id, worker_kind, user_id, agent, action)
+    values (gen_random_uuid(), 'ai', gen_random_uuid(), 'claude', 'event_edit')`;
+
+  it("追記のみで、書き換え・削除・全件削除ができない", () =>
+    withRollback(async (c) => {
+      await c.query(INSERT);
+      expect(await expectError(c, "update app.work_log set agent = 'x'")).toBe("42501");
+      expect(await expectError(c, "delete from app.work_log")).toBe("42501");
+      expect(await expectError(c, "truncate app.work_log")).toBe("42501");
+    }));
+
+  it("AI の作業は名前が要り、人の作業には付けられない", () =>
+    withRollback(async (c) => {
+      expect(await expectError(c, INSERT.replace("'claude'", "null"))).toBe("23514");
+      expect(await expectError(c, INSERT.replace("'ai'", "'human'"))).toBe("23514");
+    }));
+
+  it("変更履歴に、作業の番号と AI の名前を残す", () =>
+    withRollback(async (c) => {
+      const d = await seed(c);
+      const request = "77777777-7777-4777-8777-777777777777";
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ request_id: request, agent: "claude" }),
+      ]);
+      await c.query("update public.events set title = 'x' where id = $1", [d.publicEvent]);
+      const { rows } = await c.query(
+        "select request_id, agent, changed_by from app.history where row_id = $1",
+        [d.publicEvent],
+      );
+      expect(rows).toEqual([{ request_id: request, agent: "claude", changed_by: null }]);
+    }));
+
+  it("閲覧サイトの利用者は、直接読めない", () =>
+    withRollback(async (c) => {
+      const { rows } = await c.query(
+        "select has_table_privilege('authenticated', 'app.work_log', 'select') as ok",
+      );
+      expect(rows).toEqual([{ ok: false }]);
+    }));
+});

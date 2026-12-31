@@ -21,6 +21,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import { type AuthEnv, assertAdmin } from "./auth.ts";
 import { inTransaction, parse, userIdOf } from "./events.ts";
+import { originOfWork } from "./work-log.ts";
 
 /** シングル・アルバムとして扱う細かい種類 */
 export const RELEASE_SUBTYPES = ["single", "album"] as const;
@@ -327,7 +328,7 @@ export async function importSongs(
             relation: "track_of",
             position: track.position,
             attributes: JSON.stringify(attributes),
-            origin: "human",
+            origin: originOfWork(),
             confidence: 1,
             created_by: userId,
             classification: "public",

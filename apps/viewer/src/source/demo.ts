@@ -95,6 +95,10 @@ import {
   type VideoDetail,
   type VideoList,
   type VideoView,
+  type WorkChange,
+  type WorkerKind,
+  type WorkLog,
+  type WorkLogItem,
 } from "./types.ts";
 
 function escapeHtml(s: string): string {
@@ -285,6 +289,60 @@ export class DemoSource implements ArchiveSource {
   async similarImages(intakeId: string): Promise<ImageSimilarity[]> {
     await this.delay();
     return structuredClone(this.similar.get(intakeId) ?? []);
+  }
+
+  /** 見本の作業履歴（架空。決定記録 0101） */
+  workItems: WorkLogItem[] = [
+    {
+      id: 2,
+      workedAt: "2026-12-30T12:10:00+09:00",
+      kind: "ai",
+      userName: "見本 運営",
+      agent: "claude",
+      action: "event_edit",
+      label: "出来事を直した",
+      targetType: "event",
+      targetId: null,
+      targetLabel: "架空のライブ",
+      itemCount: 1,
+    },
+    {
+      id: 1,
+      workedAt: "2026-12-30T12:00:00+09:00",
+      kind: "human",
+      userName: "見本 運営",
+      agent: null,
+      action: "intake_approve",
+      label: "承認した",
+      targetType: "intake",
+      targetId: null,
+      targetLabel: "架空の投稿",
+      itemCount: 1,
+    },
+  ];
+
+  async workLog(filter: { kind?: WorkerKind; userId?: string; before?: number }): Promise<WorkLog> {
+    await this.delay();
+    return {
+      items: this.workItems.filter((i) => !filter.kind || i.kind === filter.kind),
+      next: null,
+      workers: this.workItems.map((i) => ({
+        kind: i.kind,
+        userId: "u1",
+        userName: i.userName,
+        agent: i.agent,
+        total: 1,
+        week: 1,
+        lastAt: i.workedAt,
+      })),
+    };
+  }
+
+  async workChanges(id: number): Promise<{ changes: WorkChange[]; total: number }> {
+    await this.delay();
+    if (id !== 2) return { changes: [], total: 0 };
+    const fields = [{ column: "title", from: "架空のライフ", to: "架空のライブ" }];
+    return { changes: [{ table: "events", operation: "UPDATE", fields }], total: 1 };
   }
 
   async listDuplicates(): Promise<{ total: number; items: DuplicatePair[] }> {

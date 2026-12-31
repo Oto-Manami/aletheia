@@ -25,6 +25,8 @@ import { type Kysely, sql, type Transaction } from "kysely";
 import { z } from "zod";
 import { matchUrl, urlVariants } from "./urls.ts";
 import type { Actor, AuthEnv } from "./auth.ts";
+import { markWork } from "@aletheia/db/work";
+import { forbidAi, originOfWork } from "./work-log.ts";
 
 type Trx = Transaction<DB>;
 
@@ -374,8 +376,8 @@ function mayDelete(actor: Actor, createdBy: string | null): boolean {
 }
 
 /**
- * トランザクションの中で動かす。ログインした利用者の操作なら、変更履歴（app.history）に
- * 直した人が残るよう、その人をトランザクションの間だけ設定する
+ * トランザクションの中で動かす。変更履歴（app.history）に、直した人・AI の名前・どの作業かが残るよう、
+ * トランザクションの間だけ設定する（決定記録 0101）
  */
 export function inTransaction<T>(
   db: Database,
@@ -383,11 +385,7 @@ export function inTransaction<T>(
   fn: (trx: Trx) => Promise<T>,
 ): Promise<T> {
   const run = async (trx: Trx) => {
-    if (userId) {
-      await sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: userId })}, true)`.execute(
-        trx,
-      );
-    }
+    await markWork(trx, userId);
     return fn(trx);
   };
   return db.isTransaction ? run(db as unknown as Trx) : db.transaction().execute(run);
@@ -584,7 +582,7 @@ async function syncParticipants(
           status: p.status,
           character_name: characterName,
           classification: input.classification,
-          origin: "human",
+          origin: originOfWork(),
           confidence: "1",
           review_state: "accepted",
           reviewed_by: userId,
@@ -602,7 +600,7 @@ async function syncParticipants(
         role: p.role,
         status: p.status,
         character_name: characterName,
-        origin: "human",
+        origin: originOfWork(),
         confidence: "1",
         review_state: "accepted",
         created_by: userId,
@@ -894,11 +892,12 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
     await inTransaction(db, userId, async (trx) => {
       const current = await trx
         .selectFrom("events")
-        .select(["id", "kind", "work_id", "attributes"])
+        .select(["id", "kind", "work_id", "attributes", "classification"])
         .where("id", "=", id.data)
         .forUpdate()
         .executeTakeFirst();
       if (!current) throw new HTTPException(404, { message: "見つかりません" });
+      if (current.classification !== input.classification) forbidAi("公開区分の変更");
       // 作品全体の出来事（決定記録 0088）は、種類と作品を変えない。ほかの出来事を作品全体にもしない
       if ((current.kind === WORK_WHOLE) !== (input.kind === WORK_WHOLE)) {
         badRequest("作品全体の出来事の種類は変えられません");
@@ -1002,7 +1001,7 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
           to_type: "event",
           to_id: id.data,
           role: "about",
-          origin: "human",
+          origin: originOfWork(),
           confidence: 1,
           review_state: "accepted",
           created_by: userId,
@@ -1013,7 +1012,7 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
         .onConflict((oc) =>
           oc.columns(["from_type", "from_id", "to_type", "to_id", "role"]).doUpdateSet({
             review_state: "accepted",
-            origin: "human",
+            origin: originOfWork(),
             confidence: 1,
             reviewed_by: userId,
             reviewed_at: new Date(),
@@ -1052,13 +1051,13 @@ export function registerEventRoutes(app: Hono<AuthEnv>, db: Database): void {
         await sql`delete from public.links
           where from_type = 'post' and from_id = ${body.post_id}
             and to_type = 'event' and to_id = ${id.data} and role = ${other}`.execute(trx);
-        await sql`update public.links set review_state = 'accepted', origin = 'human', confidence = 1,
+        await sql`update public.links set review_state = 'accepted', origin = ${originOfWork()}, confidence = 1,
             reviewed_by = ${userId}, reviewed_at = now()
           where from_type = 'post' and from_id = ${body.post_id}
             and to_type = 'event' and to_id = ${id.data} and role = ${body.role}`.execute(trx);
       } else {
         await sql`update public.links set role = ${body.role}, review_state = 'accepted',
-            origin = 'human', confidence = 1, reviewed_by = ${userId}, reviewed_at = now()
+            origin = ${originOfWork()}, confidence = 1, reviewed_by = ${userId}, reviewed_at = now()
           where from_type = 'post' and from_id = ${body.post_id}
             and to_type = 'event' and to_id = ${id.data} and role = ${other}`.execute(trx);
       }

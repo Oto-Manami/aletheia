@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   Filter,
+  History,
   Images,
   Inbox,
   LayoutDashboard,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { Suspense, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { NavLink, Outlet, useOutletContext } from "react-router";
+import { currentAgent, setAgent, subscribeAgent } from "../agent.ts";
 import { useApp } from "../context.tsx";
 import { DecisionQueue, type QueuedDecision } from "../decision-queue.ts";
 import { TRIAGE_ROUTES, type TriageRoute } from "../triage-routes.ts";
@@ -65,6 +67,7 @@ export function Layout() {
     () => versionWatcher.newer,
   );
   useEffect(() => startVersionPolling(), []);
+  const agent = useSyncExternalStore(subscribeAgent, currentAgent);
   const [menuOpen, setMenuOpen] = useState(false);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
   // 判断は列に入れて 1 件ずつ送る。1 件終わるたびに、一覧と件数を裏で読み直す
@@ -223,6 +226,12 @@ export function Layout() {
               <Search size={16} aria-hidden="true" />
               検索
             </NavLink>
+            {viewer.canWork && (
+              <NavLink to="/work-log" className="nav-item" onClick={close}>
+                <History size={16} aria-hidden="true" />
+                作業履歴
+              </NavLink>
+            )}
           </div>
         </nav>
         <div className="sidebar-foot">
@@ -248,6 +257,15 @@ export function Layout() {
               読み直してください
             </button>
             。古い版のままでは、承認などの操作を送れません。
+          </p>
+        )}
+        {agent && (
+          <p className="notice notice-agent" role="status">
+            このタブの作業は、AI（{agent}）の作業として記録します。人が作業するときは
+            <button type="button" className="link-button" onClick={() => setAgent(null)}>
+              名乗りを外してください
+            </button>
+            。
           </p>
         )}
         {source.demo && (

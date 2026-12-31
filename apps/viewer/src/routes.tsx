@@ -34,6 +34,7 @@ const pages = {
   songs: () => import("./pages/Songs.tsx"),
   triage: () => import("./pages/Triage.tsx"),
   works: () => import("./pages/Works.tsx"),
+  workLog: () => import("./pages/WorkLog.tsx"),
 };
 const AssetsPage = page(pages.assets, "AssetsPage");
 const ClipsPage = page(pages.clips, "ClipsPage");
@@ -61,6 +62,7 @@ const SearchPage = page(pages.search, "SearchPage");
 const ImageSearchPage = page(pages.imageSearch, "ImageSearchPage");
 const SongsPage = page(pages.songs, "SongsPage");
 const TriagePage = page(pages.triage, "TriagePage");
+const WorkLogPage = page(pages.workLog, "WorkLogPage");
 const WorksPage = page(pages.works, "WorksPage");
 
 function Home() {
@@ -139,6 +141,7 @@ export const routes: RouteObject[] = [
         element: <LinkingPage />,
         children: [{ path: ":postId", element: <LinkingCardPage /> }],
       },
+      { path: "work-log", element: <WorkLogPage /> },
       { path: "assets", element: <AssetsPage /> },
       { path: "songs", element: <SongsPage /> },
       { path: "songs/:id", element: <SongsPage /> },
