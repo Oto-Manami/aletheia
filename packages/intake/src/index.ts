@@ -28,7 +28,14 @@ export {
   type CollectionResult,
   withoutAliasMatches,
 } from "./collect.ts";
-export { normalizeAccount, postedAccounts } from "./accounts.ts";
+export {
+  type AccountService,
+  askAccountConfig,
+  normalizeAccount,
+  postedAccountOf,
+  postedAccounts,
+  withPostedAccount,
+} from "./accounts.ts";
 export {
   BROADCAST_EPISODE_RULE,
   type BroadcastHint,

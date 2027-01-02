@@ -5,6 +5,7 @@
 import { currentAgent } from "../agent.ts";
 import { versionWatcher } from "../version.ts";
 import { clearLoadCache } from "../load-cache.ts";
+import type { AccountService } from "@aletheia/intake/accounts";
 import type { DraftInput } from "@aletheia/intake/draft";
 import type { WorkGroup } from "@aletheia/intake/titles";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -75,6 +76,7 @@ import {
   type PostTitleHit,
   type NameHits,
   type PostEdit,
+  type PostedAccount,
   type PostView,
   type RefLabel,
   type Role,
@@ -107,6 +109,7 @@ import {
   type WorkLogItem,
 } from "./types.ts";
 import { INVITE_ERRORS } from "../invite.ts";
+import { type AccountOwnerRow, postedAccountsOf } from "./posted-accounts.ts";
 import { groupingGroupOf } from "./work-grouping.ts";
 
 interface Result {
@@ -223,6 +226,8 @@ interface IntakeRow {
   reviewed_by_name?: string | null;
   /** 本人が写っている画像だけを残すものか（決定記録 0037・0084） */
   chosen_images_only?: boolean;
+  /** 出典元のアカウントを必ず確かめる情報源なら、そのサービス（決定記録 0102） */
+  ask_account?: AccountService | null;
   /** 題名が無ければ「書いた人 日時」（表示用） */
   display_title?: string | null;
 }
@@ -380,10 +385,11 @@ function summarize(row: IntakeRow): IntakeSummary {
     classification: row.draft.post?.classification ?? null,
     availability: row.draft.post?.availability ?? null,
     assetCount: (row.draft.assets ?? []).length,
-    warningCount: draftWarnings(row.draft).length,
-    reviewReasons: reviewReasons(row.draft),
+    warningCount: draftWarnings(row.draft, row.ask_account).length,
+    reviewReasons: reviewReasons(row.draft, row.ask_account),
     untaggedImages: untaggedImages(row.draft, row.chosen_images_only === true),
     chosenImagesOnly: row.chosen_images_only === true,
+    askAccount: row.ask_account ?? null,
     reviewedAt: row.reviewed_at ?? null,
     reviewedByName: row.reviewed_by_name ?? null,
   };
@@ -1167,6 +1173,7 @@ export class LiveSource implements ArchiveSource {
       draft_valid,
       issues,
       chosen_images_only,
+      ask_account,
       undoable,
       display_title,
       dropped_images,
@@ -1175,6 +1182,7 @@ export class LiveSource implements ArchiveSource {
       draft_valid: boolean;
       issues: IntakeIssue[];
       chosen_images_only?: boolean;
+      ask_account?: AccountService | null;
       undoable?: boolean;
       display_title?: string | null;
       dropped_images?: number;
@@ -1192,6 +1200,7 @@ export class LiveSource implements ArchiveSource {
         channel_name: channel?.name ?? "（不明な情報源）",
         ...(channel?.kind ? { channel_kind: channel.kind } : {}),
         display_title: display_title ?? null,
+        ask_account: ask_account ?? null,
       }),
       draft: item.draft,
       draftValid: draft_valid,
@@ -2178,6 +2187,20 @@ export class LiveSource implements ArchiveSource {
         .limit(500),
     );
     return rows.map((r) => ({ id: r.id, type: "entity" as const, label: r.canonical_name }));
+  }
+
+  async listPostedAccounts(service: AccountService): Promise<PostedAccount[]> {
+    const rows = rowsOf<AccountOwnerRow>(
+      await this.supabase
+        .from("entities")
+        .select("id, type, canonical_name, accounts:attributes->accounts")
+        .not("attributes->accounts", "is", null)
+        .is("merged_into", null)
+        .order("reading", { ascending: true, nullsFirst: false })
+        .order("canonical_name")
+        .limit(1000),
+    );
+    return postedAccountsOf(rows, service);
   }
 
   async search(

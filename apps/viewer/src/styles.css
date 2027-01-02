@@ -932,6 +932,27 @@ select:disabled {
   max-width: 220px;
 }
 
+.check-inline.posted-account {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.posted-account-typed {
+  display: flex;
+  gap: 8px;
+}
+
+.posted-account-typed input {
+  flex: 1;
+  min-width: 0;
+}
+
+.check-answer strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .checklist-guide {
   padding: 12px 20px;
   border-top: 1px solid var(--border);

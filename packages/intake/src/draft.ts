@@ -235,9 +235,17 @@ export function postAvailability(
 
 /** 取り込みの経路から届いた下書きから、人が承認の画面で付ける印を外す（機械は人の選択を名乗れない） */
 export function withoutReviewerMarks(draft: unknown): unknown {
-  const post = (draft as { post?: unknown } | null)?.post;
-  if (!post || typeof post !== "object" || !("availability_confirmed" in post)) return draft;
-  const rest: Record<string, unknown> = { ...(post as Record<string, unknown>) };
-  delete rest["availability_confirmed"];
-  return { ...(draft as object), post: rest };
+  if (!draft || typeof draft !== "object") return draft;
+  const without = (part: "post" | "context", mark: string) => {
+    const value = (draft as Record<string, unknown>)[part];
+    if (!value || typeof value !== "object" || !(mark in value)) return {};
+    const rest: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    delete rest[mark];
+    return { [part]: rest };
+  };
+  return {
+    ...draft,
+    ...without("post", "availability_confirmed"),
+    ...without("context", "posted_account_checked"),
+  };
 }

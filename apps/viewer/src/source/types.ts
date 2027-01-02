@@ -3,6 +3,7 @@
 // 本番はデータベース（読み取り）と API（承認などの書き込み）、デモ版は手元の架空のデータを使う。
 // 画面はこの窓口だけを使い、どちらで動いているかを意識しない。
 
+import type { AccountService } from "@aletheia/intake/accounts";
 import type { DraftInput } from "@aletheia/intake/draft";
 import type { EpisodeRow } from "./regular.ts";
 
@@ -53,6 +54,8 @@ export interface IntakeSummary {
   untaggedImages: number;
   /** 本人が写っている画像だけを残すもの（振り分けで残したもの・情報源の設定があるもの。決定記録 0084） */
   chosenImagesOnly: boolean;
+  /** 出典元のアカウントを必ず確かめる情報源なら、そのサービス（決定記録 0102） */
+  askAccount: AccountService | null;
   /** 承認・却下・保留した日時と人（履歴） */
   reviewedAt: string | null;
   reviewedByName: string | null;
@@ -348,6 +351,16 @@ export interface IntakeDetail extends IntakeSummary {
   undoable: boolean;
   /** 承認で素材にしなかった画像のうち、まだ下書きに戻していないものの数（承認待ち・保留。決定記録 0089） */
   droppedImages: number;
+}
+
+/** 持ち主が登録されているアカウント（entities.attributes.accounts。決定記録 0078・0102） */
+export interface PostedAccount {
+  /** アカウント（小文字。先頭の @ は付けない） */
+  account: string;
+  ownerId: string;
+  ownerName: string;
+  /** 持ち主の種類（entities.type。選ぶ欄でまとめて並べる） */
+  ownerType: string;
 }
 
 /** 下書きが指している人物・出来事などの表示名 */
@@ -1723,6 +1736,8 @@ export interface ArchiveSource {
   findRefs(query: string): Promise<RefLabel[]>;
   /** 登場する人・写っている人のタグ付けの候補（entities.attributes.tag_candidate） */
   listTagCandidates(): Promise<RefLabel[]>;
+  /** 持ち主が登録されている、そのサービスのアカウント（出典元を選ぶ欄。決定記録 0102） */
+  listPostedAccounts(service: AccountService): Promise<PostedAccount[]>;
   /**
    * 本文・キャプション・誌面の文字・書き起こしを探す。書いた人・情報源の種類・期間で絞り、並べ方を選び、
    * offset から limit 件を読む。total は条件に合う全部の件数（Issue #220）
