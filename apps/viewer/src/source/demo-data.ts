@@ -2,8 +2,10 @@
 //
 // 人物・情報源・発言はすべて架空のもの。実在の人物・媒体とは関係ない。
 
+import type { AccountService } from "@aletheia/intake/accounts";
 import type { DraftInput } from "@aletheia/intake/draft";
 import { proposeSubjectLinks } from "@aletheia/intake/mentions";
+import type { AccountOwnerRow } from "./posted-accounts.ts";
 import type { IntakeState, PostView, RefLabel } from "./types.ts";
 
 /** 画像の代わりの絵（色の面と、ページなどの文字だけ） */
@@ -81,6 +83,28 @@ export const REFS: RefLabel[] = [
   { id: PLACES.shrine, type: "entity", label: "架空の森神社" },
 ];
 
+/** 持ち主が登録されているアカウント（架空。属性 accounts の代わり。決定記録 0102） */
+export const ACCOUNT_OWNERS: AccountOwnerRow[] = [
+  {
+    id: "a1000000-0000-4000-8000-000000000041",
+    type: "work",
+    canonical_name: "月刊ミホン（架空）",
+    accounts: ["instagram:example_mihon_mag"],
+  },
+  {
+    id: PEOPLE.sakura,
+    type: "person",
+    canonical_name: "見本 さくら",
+    accounts: ["instagram:example.sakura", "x:example_sakura"],
+  },
+  {
+    id: PEOPLE.yui,
+    type: "person",
+    canonical_name: "仮名 ゆい",
+    accounts: ["instagram:example_yui"],
+  },
+];
+
 /** 誌面の撮影した人（架空。人物の一覧には出さない） */
 const PHOTOGRAPHER: RefLabel = {
   id: "a1000000-0000-4000-8000-000000000031",
@@ -94,6 +118,8 @@ export interface DemoIntake {
   channelName: string;
   /** 情報源の持ち主（トークの書いた人。決定記録 0068） */
   channelOwnerId?: string;
+  /** 出典元のアカウントを必ず確かめる情報源（決定記録 0102） */
+  askAccount?: AccountService;
   externalId: string;
   route: string;
   capturedAt: string;
@@ -536,6 +562,26 @@ export function demoIntakes(): DemoIntake[] {
             confidence: 0.9,
           },
         ],
+      },
+    },
+    // 画像だけを渡した Instagram の投稿（出典元のアカウントを選ぶ。決定記録 0102）
+    {
+      id: "d1000000-0000-4000-8000-000000000019",
+      channelKey: "instagram",
+      channelName: "Instagram（架空）",
+      askAccount: "instagram",
+      externalId: "sha256-sample",
+      route: "discord",
+      capturedAt: "2026-10-15T20:30:00+09:00",
+      state: "pending",
+      reviewNote: null,
+      draft: {
+        version: 1,
+        post: { title: "Instagram の画像・動画", classification: "public" },
+        assets: [{ ref: "photo_1", media_type: "image", texts: [] }],
+        links: [],
+        statements: [],
+        context: {},
       },
     },
     // そのまま承認できる（機械が迷ったところが無い）

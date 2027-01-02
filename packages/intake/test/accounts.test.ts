@@ -1,6 +1,12 @@
 // 投稿したアカウントの読み取り（設計書 決定記録 0078）。アカウントはすべて架空
 import { describe, expect, it } from "vitest";
-import { normalizeAccount, postedAccounts } from "../src/accounts.ts";
+import {
+  askAccountConfig,
+  normalizeAccount,
+  postedAccountOf,
+  postedAccounts,
+  withPostedAccount,
+} from "../src/accounts.ts";
 
 describe("投稿したアカウント", () => {
   it("X・YouTube・TikTok・Instagram の文脈から「サービス:アカウント」を小文字で返す", () => {
@@ -28,5 +34,36 @@ describe("投稿したアカウント", () => {
     expect(normalizeAccount("X:@Kakuu_Mag")).toBe("x:kakuu_mag");
     expect(normalizeAccount("youtube:UCabc")).toBe("youtube:ucabc");
     expect(normalizeAccount("サービス無し")).toBeNull();
+  });
+});
+
+describe("出典元のアカウントを人が選ぶ（決定記録 0102）", () => {
+  it("情報源の設定から、必ず確かめるサービスを読む", () => {
+    expect(askAccountConfig({ ask_account: "instagram" })).toBe("instagram");
+    expect(askAccountConfig({ ask_account: "知らないサービス" })).toBeNull();
+    expect(askAccountConfig({ ask_account: true })).toBeNull();
+    expect(askAccountConfig({ url_patterns: [] })).toBeNull();
+    expect(askAccountConfig(null)).toBeNull();
+  });
+
+  it("選んだアカウントは、取得のときと同じ場所に入る（ほかの文脈は残す）", () => {
+    const before = { context: { memo: "架空のメモ", instagram_author: { username: "chigau" } } };
+    const after = withPostedAccount(before, "instagram", "kakuu.official");
+    expect(after.context).toEqual({
+      memo: "架空のメモ",
+      instagram_author: { username: "kakuu.official" },
+    });
+    expect(postedAccounts(after)).toEqual(["instagram:kakuu.official"]);
+    expect(postedAccountOf(after, "instagram")).toBe("kakuu.official");
+    expect(postedAccountOf(after, "x")).toBeNull();
+    expect(before.context.instagram_author.username).toBe("chigau");
+    for (const service of ["x", "youtube", "tiktok"] as const) {
+      expect(postedAccounts(withPostedAccount({}, service, "kakuu"))).toEqual([`${service}:kakuu`]);
+    }
+  });
+
+  it("分からないときは、アカウントだけを消す", () => {
+    const before = { context: { memo: "架空のメモ", instagram_author: { username: "chigau" } } };
+    expect(withPostedAccount(before, "instagram", null).context).toEqual({ memo: "架空のメモ" });
   });
 });

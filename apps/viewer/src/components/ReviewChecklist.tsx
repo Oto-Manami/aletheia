@@ -6,9 +6,10 @@ import type { DraftInput } from "@aletheia/intake/draft";
 import { Check, CircleAlert, X } from "lucide-react";
 import { useId } from "react";
 import { MEDIA_LABELS, pageLabel, ROLE_LABELS, STATEMENT_PROPERTY_LABELS } from "../format.ts";
-import { type ReviewItem, reviewItems } from "../source/summarize.ts";
+import type { ReviewItem } from "../source/summarize.ts";
 import type { ArchiveSource, RefLabel } from "../source/types.ts";
 import { AddLink } from "./DraftEditor.tsx";
+import { PostedAccountItem } from "./PostedAccountItem.tsx";
 
 type Draft = DraftInput;
 type From = NonNullable<Draft["links"]>[number]["from"];
@@ -328,7 +329,7 @@ function ThirdPartyItem({
 
 export interface ReviewChecklistProps {
   draft: Draft;
-  initial: Draft;
+  items: ReviewItem[];
   onChange: (d: Draft) => void;
   labels: Map<string, string>;
   previews: Record<string, string>;
@@ -338,8 +339,7 @@ export interface ReviewChecklistProps {
 }
 
 export function ReviewChecklist(props: ReviewChecklistProps) {
-  const { draft, initial, onChange, readOnly } = props;
-  const items = reviewItems(draft, initial);
+  const { draft, items, onChange, readOnly } = props;
   const open = items.filter((i) => !i.resolved).length;
   // キー（Y・N）で答えるのは、まだ答えていない最初の提案（#223）
   const keyedItem = readOnly
@@ -369,6 +369,17 @@ export function ReviewChecklist(props: ReviewChecklistProps) {
             <li key={item.key} className={`check ${item.resolved ? "is-resolved" : ""}`}>
               <StatusIcon item={item} />
               <div className="check-body">
+                {item.kind === "posted_account" && (
+                  <PostedAccountItem
+                    draft={draft}
+                    item={item}
+                    labels={props.labels}
+                    source={props.source}
+                    readOnly={readOnly}
+                    onChange={onChange}
+                    onLabel={props.onLabel}
+                  />
+                )}
                 {item.kind === "missing_date" && (
                   <DateItem draft={draft} readOnly={readOnly} onChange={onChange} />
                 )}

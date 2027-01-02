@@ -1,6 +1,7 @@
 // 下書きから、一覧・承認の画面に出す要点を取り出す
 //
 // 承認する人に確かめてほしいことを「確認すること」として並べる。
+//   - 出典元のアカウント（情報源の設定があるもの。分かっているときも必ず出す。設計書 決定記録 0102）
 //   - 日付が無い
 //   - 人物への紐付けも、出来事への紐付けも無い（誰・何についての投稿か分からない。ニュースなどは出来事に
 //     紐付ければ人物は無くてよい）
@@ -8,7 +9,9 @@
 //   - ファンなど第三者の投稿（公開してよいかを決める。決めたことは context.third_party_checked に残す）
 // 機械の提案を人が確かめたことは、提案の evidence.reviewed に残す（承認のときに一緒に記録される）
 
+import { type AccountService, postedAccountOf } from "@aletheia/intake/accounts";
 import { type DraftInput, draftSchema } from "@aletheia/intake/draft";
+import { hasAuthor } from "./tags.ts";
 
 /** これより低い確信度の機械の提案は、確認を促す */
 export const LOW_CONFIDENCE = 0.8;
@@ -21,6 +24,14 @@ type Proposal = {
 };
 
 export type ReviewItem =
+  | {
+      key: "account";
+      kind: "posted_account";
+      service: AccountService;
+      /** 下書きにあるアカウント（取得のときに入ったものか、人が選んだもの）。分からなければ null */
+      account: string | null;
+      resolved: boolean;
+    }
   | { key: "date"; kind: "missing_date"; resolved: boolean }
   | { key: "person"; kind: "no_person"; resolved: boolean }
   | { key: "third_party"; kind: "third_party"; resolved: boolean }
@@ -83,10 +94,25 @@ function hasSubject(draft: DraftInput): boolean {
 
 /**
  * 確認することの一覧（確かめ終わったものも含む）。
- * 日付と人物は、下書きを開いた時点で足りていれば出さない（ずっと足りているものは確かめなくてよい）
+ * 日付と人物は、下書きを開いた時点で足りていれば出さない（ずっと足りているものは確かめなくてよい）。
+ * askAccount（情報源の設定）があれば、出典元のアカウントを必ず先頭に出す。発信者が付いているか、持ち主の無い
+ * アカウント・分からないことを人が確かめていれば（context.posted_account_checked）、確かめ終わったものにする
  */
-export function reviewItems(draft: DraftInput, initial: DraftInput = draft): ReviewItem[] {
+export function reviewItems(
+  draft: DraftInput,
+  initial: DraftInput = draft,
+  askAccount: AccountService | null = null,
+): ReviewItem[] {
   const items: ReviewItem[] = [];
+  if (askAccount) {
+    items.push({
+      key: "account",
+      kind: "posted_account",
+      service: askAccount,
+      account: postedAccountOf(draft, askAccount),
+      resolved: hasAuthor(draft) || draft.context?.["posted_account_checked"] === true,
+    });
+  }
   if (!hasDate(initial))
     items.push({ key: "date", kind: "missing_date", resolved: hasDate(draft) });
   if (initial.context?.["third_party"] === true) {
@@ -129,11 +155,16 @@ export interface DraftWarning {
 }
 
 /** まだ確かめていないこと */
-export function draftWarnings(draft: DraftInput): DraftWarning[] {
-  return reviewItems(draft)
+export function draftWarnings(
+  draft: DraftInput,
+  askAccount: AccountService | null = null,
+): DraftWarning[] {
+  return reviewItems(draft, draft, askAccount)
     .filter((i) => !i.resolved)
     .map((i) => {
       switch (i.kind) {
+        case "posted_account":
+          return { path: ["context"], message: "出典元のアカウントが決まっていません" };
         case "missing_date":
           return { path: ["post", "published_date"], message: "日付がありません" };
         case "no_person":
@@ -149,11 +180,15 @@ export function draftWarnings(draft: DraftInput): DraftWarning[] {
     });
 }
 
-/** 一覧に出す、確かめることの短い名前（日付・人物・提案 2 件） */
-export function reviewReasons(draft: DraftInput): string[] {
-  const open = reviewItems(draft).filter((i) => !i.resolved);
+/** 一覧に出す、確かめることの短い名前（出典元・日付・人物・提案 2 件） */
+export function reviewReasons(
+  draft: DraftInput,
+  askAccount: AccountService | null = null,
+): string[] {
+  const open = reviewItems(draft, draft, askAccount).filter((i) => !i.resolved);
   const reasons: string[] = [];
   if (!draftSchema.safeParse(draft).success) reasons.push("形の誤り");
+  if (open.some((i) => i.kind === "posted_account")) reasons.push("出典元");
   if (open.some((i) => i.kind === "missing_date")) reasons.push("日付");
   if (open.some((i) => i.kind === "no_person")) reasons.push("人物");
   if (open.some((i) => i.kind === "third_party")) reasons.push("公開区分");

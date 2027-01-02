@@ -139,6 +139,42 @@ describe("下書き", () => {
       expect(rows[0]?.post).not.toHaveProperty("availability_confirmed");
     }));
 
+  it("出典元のアカウントを必ず確かめる情報源なら、一覧と詳細でサービスを返す（決定記録 0102）", () =>
+    withApi(async ({ c, call }) => {
+      const d = await seed(c);
+      const given = newIntake(d);
+      // 人が確かめた印は、経路からは付けられない
+      const body = {
+        ...given,
+        draft: { ...given.draft, context: { memo: "架空", posted_account_checked: true } },
+      };
+      const { id } = (await (await call("POST", "/intake", body)).json()) as { id: string };
+      const read = async () => {
+        const list = (await (await call("GET", "/intake")).json()) as {
+          items: Record<string, unknown>[];
+        };
+        const one = (await (await call("GET", `/intake/${id}`)).json()) as {
+          ask_account: unknown;
+          item: { draft: { context: unknown } };
+        };
+        return { item: list.items.find((i) => i["id"] === id)!, one };
+      };
+      const before = await read();
+      expect(before.item["ask_account"]).toBeNull();
+      expect(before.one.ask_account).toBeNull();
+      expect(before.one.item.draft.context).toEqual({ memo: "架空" });
+
+      await c.query(
+        `update public.channels set config = config || '{"ask_account": "instagram"}'
+          where key = 'sns:test_account'`,
+      );
+      const after = await read();
+      expect(after.item["ask_account"]).toBe("instagram");
+      expect(after.one.ask_account).toBe("instagram");
+      // 情報源の設定そのものは返さない
+      expect(after.item).not.toHaveProperty("channel_config");
+    }));
+
   it("同じ経路から同じ投稿の下書きを 2 度は作れない", () =>
     withApi(async ({ c, call }) => {
       const d = await seed(c);

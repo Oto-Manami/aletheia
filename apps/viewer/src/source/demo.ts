@@ -1,7 +1,9 @@
 // デモ版の窓口: 架空のデータを手元に持ち、承認などはその場で反映する（どこにも送らない）
 
+import type { AccountService } from "@aletheia/intake/accounts";
 import { type DraftInput, draftSchema } from "@aletheia/intake/draft";
 import {
+  ACCOUNT_OWNERS,
   DEMO_GENERATION,
   DEMO_SUBJECT,
   DEMO_TAGS,
@@ -19,6 +21,7 @@ import {
 import { onlyChosenImages } from "@aletheia/intake/images";
 import { proposeSubjectLinks } from "@aletheia/intake/mentions";
 import { hasOnlyAuthor } from "./tags.ts";
+import { postedAccountsOf } from "./posted-accounts.ts";
 import { draftTitle, draftWarnings, reviewReasons, untaggedImages } from "./summarize.ts";
 import { DemoEvents } from "./demo-events.ts";
 import { DEMO_FACE_RUNS } from "./demo-faces.ts";
@@ -68,6 +71,7 @@ import {
   type PostTitleHit,
   type NameHits,
   type PostEdit,
+  type PostedAccount,
   type ParticipantStatus,
   type ParticipationCheck,
   type WorkGrouping,
@@ -144,6 +148,7 @@ const DEMO_KINDS: Record<string, string> = {
   radio: "radio",
   tv: "broadcast",
   x: "sns",
+  instagram: "sns",
   game: "game",
   other: "other",
 };
@@ -263,10 +268,11 @@ export class DemoSource implements ArchiveSource {
       classification: item.draft.post.classification ?? null,
       availability: item.draft.post.availability ?? null,
       assetCount: (item.draft.assets ?? []).length,
-      warningCount: draftWarnings(item.draft).length,
-      reviewReasons: reviewReasons(item.draft),
+      warningCount: draftWarnings(item.draft, item.askAccount).length,
+      reviewReasons: reviewReasons(item.draft, item.askAccount),
       untaggedImages: untaggedImages(item.draft, item.triaged === true),
       chosenImagesOnly: item.triaged === true,
+      askAccount: item.askAccount ?? null,
       reviewedAt: item.reviewedAt ?? null,
       reviewedByName: item.reviewedAt ? "デモの運営者" : null,
     };
@@ -932,7 +938,8 @@ export class DemoSource implements ArchiveSource {
         (r) =>
           REFS.find((x) => x.id === r.id && x.type === r.type) ?? {
             ...r,
-            label: "（見つからない参照先）",
+            label:
+              ACCOUNT_OWNERS.find((o) => o.id === r.id)?.canonical_name ?? "（見つからない参照先）",
           },
       ),
     );
@@ -947,6 +954,11 @@ export class DemoSource implements ArchiveSource {
   async listTagCandidates(): Promise<RefLabel[]> {
     await this.delay();
     return REFS.filter((r) => r.type === "entity" && r.id !== PEOPLE.gen5);
+  }
+
+  async listPostedAccounts(service: AccountService): Promise<PostedAccount[]> {
+    await this.delay();
+    return postedAccountsOf(ACCOUNT_OWNERS, service);
   }
 
   async searchPostTitles(query: string): Promise<PostTitleHit[]> {

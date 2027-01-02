@@ -54,6 +54,7 @@ import type { Database } from "@aletheia/db/client";
 import {
   applyCollectionRules,
   approveIntake,
+  askAccountConfig,
   discardTriage,
   type DraftInput,
   draftSchema,
@@ -506,6 +507,8 @@ export function createApp(
           select 1 from public.coverage_checks k
           where k.channel_id = i.channel_id and k.external_id = i.external_id and k.result = 'mention'
         ))`.as("chosen_images_only"),
+        // 出典元のアカウントを必ず確かめる情報源なら、そのサービス（決定記録 0102）
+        sql<unknown>`ch.config`.as("channel_config"),
       ])
       .where("i.state", "=", q.data.state)
       .$if(q.data.kind !== undefined, (query) => query.where("ch.kind", "=", q.data.kind!))
@@ -548,12 +551,15 @@ export function createApp(
     const titles = await draftDisplayTitles(db, items);
     return c.json({
       items: items.map((item, i) => {
-        // 情報源の持ち主は呼び名を作るためだけに読む（返さない）
-        const rest: Omit<typeof item, "owner_entity_id"> & { owner_entity_id?: unknown } = {
-          ...item,
-        };
+        // 情報源の持ち主は呼び名を作るためだけに、設定は画面に要るものだけを取り出すために読む（返さない）
+        const rest: Partial<typeof item> = { ...item };
         delete rest.owner_entity_id;
-        return { ...rest, display_title: titles[i] };
+        delete rest.channel_config;
+        return {
+          ...rest,
+          display_title: titles[i],
+          ask_account: askAccountConfig(item.channel_config),
+        };
       }),
       total,
       kinds,
@@ -620,7 +626,7 @@ export function createApp(
     const check = draftSchema.safeParse(item.draft);
     const channel = await db
       .selectFrom("channels")
-      .select(["name", "owner_entity_id"])
+      .select(["name", "owner_entity_id", "config"])
       .where("id", "=", item.channel_id)
       .executeTakeFirst();
     const [displayTitle] = await draftDisplayTitles(db, [
@@ -639,6 +645,8 @@ export function createApp(
       draft_valid: check.success,
       issues: check.error?.issues ?? [],
       chosen_images_only: await usesChosenImagesOnly(db, item),
+      // 出典元のアカウントを必ず確かめる情報源なら、そのサービス（決定記録 0102）
+      ask_account: askAccountConfig(channel?.config),
       // 承認を取り消せるか（直近に承認した 10 件で、足したものの記録があるもの。決定記録 0075）
       undoable: await canUndoApproval(db, item),
       // 承認で素材にしなかった画像のうち、まだ下書きに戻していないものの数（承認待ち・保留だけ。決定記録 0089）

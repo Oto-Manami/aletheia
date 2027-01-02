@@ -18,7 +18,15 @@ const PRECISIONS = [
   { value: "year", label: "年まで" },
 ] as const;
 
-const ADDABLE_ROLES = ["appears", "mentioned", "voice", "subject", "about", "part_of"] as const;
+const ADDABLE_ROLES = [
+  "appears",
+  "mentioned",
+  "author",
+  "voice",
+  "subject",
+  "about",
+  "part_of",
+] as const;
 
 function pathKey(path: (string | number)[]): string {
   return path.join(".");

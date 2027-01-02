@@ -3,6 +3,7 @@
 // 規則が付けた候補は残したまま「採用する／しない」（accepted）を切り替え、人が足したものは人の判断
 // （origin = human・確信度 1）として記録する。外した人の手で足したものは、下書きから取り除く。
 
+import { type AccountService, withPostedAccount } from "@aletheia/intake/accounts";
 import type { DraftInput } from "@aletheia/intake/draft";
 
 type Link = NonNullable<DraftInput["links"]>[number];
@@ -15,6 +16,54 @@ export function authorsOf(draft: DraftInput): string[] {
   return (draft.links ?? [])
     .filter((l) => isPostLink(l) && l.role === "author" && l.to_type === "entity")
     .map((l) => l.to_id);
+}
+
+const isAuthorLink = (l: Link) => isPostLink(l) && l.role === "author";
+
+/** 発信者が決まっているか（採用しないことにしたものは数えない） */
+export function hasAuthor(draft: DraftInput): boolean {
+  return (draft.links ?? []).some((l) => isAuthorLink(l) && l.accepted !== false);
+}
+
+/**
+ * 出典元のアカウントを決める（設計書 決定記録 0102）。アカウントは下書きの文脈に入れ、持ち主がいれば発信者にする。
+ * 持ち主の無いアカウント・分からない（account が null）ときは、発信者を外して、人が確かめた印を残す
+ */
+export function setPostedAccount(
+  draft: DraftInput,
+  service: AccountService,
+  choice: { account: string | null; ownerId: string | null },
+): DraftInput {
+  const { account, ownerId } = choice;
+  const next = withPostedAccount(draft, service, account);
+  const context = { ...next.context };
+  if (ownerId) delete context["posted_account_checked"];
+  else context["posted_account_checked"] = true;
+  const links = draft.links ?? [];
+  const key = `${service}:${account}`;
+  // 規則で付いたものと同じアカウント・同じ持ち主なら、規則の根拠を残す
+  const same = links.find(
+    (l) =>
+      isAuthorLink(l) &&
+      l.to_id === ownerId &&
+      l.accepted !== false &&
+      l.evidence?.["account"] === key,
+  );
+  const author: Link[] = !ownerId
+    ? []
+    : [
+        same ?? {
+          from: "post",
+          to_type: "entity",
+          to_id: ownerId,
+          role: "author",
+          origin: "human",
+          confidence: 1,
+          accepted: true,
+          evidence: { account: key },
+        },
+      ];
+  return { ...next, context, links: [...links.filter((l) => !isAuthorLink(l)), ...author] };
 }
 
 /**

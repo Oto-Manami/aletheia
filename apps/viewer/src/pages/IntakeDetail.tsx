@@ -284,11 +284,15 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
   }, [source, refsKey]);
 
   const issues = useMemo(() => issuesOf(draft), [draft]);
-  const warnings = useMemo(() => draftWarnings(draft), [draft]);
-  const remaining = useMemo(
-    () => reviewItems(draft, detail.draft).filter((i) => !i.resolved).length,
-    [draft, detail.draft],
+  const warnings = useMemo(
+    () => draftWarnings(draft, detail.askAccount),
+    [draft, detail.askAccount],
   );
+  const checks = useMemo(
+    () => reviewItems(draft, detail.draft, detail.askAccount),
+    [draft, detail.draft, detail.askAccount],
+  );
+  const remaining = checks.filter((i) => !i.resolved).length;
   const decidable = (detail.state === "pending" || detail.state === "on_hold") && !sent;
   const readOnly = !decidable || busy !== null;
   // 出来事をその場で作るときに、押せば入る日付の候補（題名・本文に出てくる日付。決定記録 0051）
@@ -519,10 +523,10 @@ function IntakeEditor({ detail, reload }: { detail: IntakeDetail; reload: () => 
         </p>
       ) : null}
 
-      {reviewItems(draft, detail.draft).length > 0 && (
+      {checks.length > 0 && (
         <ReviewChecklist
           draft={draft}
-          initial={detail.draft}
+          items={checks}
           onChange={setDraft}
           labels={labels}
           previews={previews}
