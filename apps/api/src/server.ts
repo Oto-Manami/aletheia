@@ -1,11 +1,11 @@
 import { createDb } from "@aletheia/db/client";
-import { serve } from "@hono/node-server";
 import { DriveFileStore, type FileStore, LocalFileStore, R2FileStore } from "@aletheia/storage";
 import { createRemoteJWKSet } from "jose";
 import { createApp } from "./app.ts";
 import { RoleCache } from "./auth.ts";
 import { loadConfig, thumbnailR2Of } from "./config.ts";
 import { startImageHashJob } from "./image-hash-job.ts";
+import { listen } from "./listen.ts";
 import { startStagingCleanupJob } from "./staging-cleanup.ts";
 import { ThumbnailCache } from "./thumbnail-cache.ts";
 import { startVideoPosterJob } from "./video-poster-job.ts";
@@ -56,6 +56,6 @@ if (config.STAGING_CLEANUP_JOB === "on") {
   startStagingCleanupJob(db, files, { olderThanDays: config.STAGING_CLEANUP_DAYS });
 }
 
-serve({ fetch: app.fetch, port: config.PORT, hostname: config.HOST }, (info) => {
+listen(app, { port: config.PORT, hostname: config.HOST }, (info) => {
   console.log(`API を起動しました: http://${config.HOST}:${info.port}`);
 });
