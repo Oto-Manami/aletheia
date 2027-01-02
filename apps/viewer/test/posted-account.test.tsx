@@ -120,13 +120,15 @@ describe("選ぶ欄の候補", () => {
     { id: "g1", type: "group", canonical_name: "試験グループ", accounts: ["instagram:example_g"] },
     { id: "w1", type: "work", canonical_name: "架空の雑誌", accounts: ["x:example_mag"] },
     { id: "o1", type: "organization", canonical_name: "架空の会社", accounts: "壊れた値" },
+    { id: "o2", type: "organization", canonical_name: "架空の催し", accounts: ["instagram:ev"] },
   ];
 
   it("そのサービスのアカウントだけを、書き方をそろえて種類ごとに並べる", () => {
     const accounts = postedAccountsOf(rows, "instagram");
-    expect(accounts.map((a) => a.account)).toEqual(["example_a", "example_g"]);
+    expect(accounts.map((a) => a.account)).toEqual(["example_a", "example_g", "ev"]);
     expect(groupPostedAccounts(accounts).map((g) => [g.label, g.accounts.length])).toEqual([
       ["グループ", 1],
+      ["組織（イベントの主催・企業など）", 1],
       ["人物", 1],
     ]);
   });

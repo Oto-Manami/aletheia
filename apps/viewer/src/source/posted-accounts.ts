@@ -34,10 +34,11 @@ export function postedAccountsOf(
 const OWNER_GROUPS = [
   { type: "group", label: "グループ" },
   { type: "work", label: "作品（雑誌・番組など）" },
+  { type: "organization", label: "組織（イベントの主催・企業など）" },
   { type: "person", label: "人物" },
 ] as const;
 
-/** 選ぶ欄のまとまり（グループ・作品・人物・そのほか）。空のまとまりは出さない */
+/** 選ぶ欄のまとまり（グループ・作品・組織・人物・そのほか）。空のまとまりは出さない */
 export function groupPostedAccounts(
   accounts: readonly PostedAccount[],
 ): { label: string; accounts: PostedAccount[] }[] {
